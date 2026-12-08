@@ -460,24 +460,56 @@ async function readBody(req) {
   return s ? JSON.parse(s) : {};
 }
 
-// 비밀번호 잠금: 환경변수 APP_PASSWORD 가 있으면 브라우저 기본 로그인 창으로 보호 (아이디는 아무거나)
+// 비밀번호 잠금: 환경변수 APP_PASSWORD 가 있으면 /login 화면에서 비밀번호 입력 → 쿠키로 90일 기억
+// (휴대폰·카카오톡 내장 브라우저는 기본 로그인 창(Basic)을 안 띄우는 경우가 있어 직접 만든 화면 사용)
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
+const COOKIE = 'mystock_auth';
+const SESSION = APP_PASSWORD ? crypto.createHmac('sha256', APP_PASSWORD).update('mystock-session-v1').digest('hex') : '';
+const sameText = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(String(a)).digest(), crypto.createHash('sha256').update(String(b)).digest());
+const OPEN_PATHS = new Set(['/healthz', '/login', '/manifest.json', '/icon.svg']);
 function authorized(req) {
   if (!APP_PASSWORD) return true;
-  const m = /^Basic (.+)$/.exec(req.headers.authorization || '');
-  if (!m) return false;
-  const pass = Buffer.from(m[1], 'base64').toString('utf8').split(':').slice(1).join(':');
-  const a = crypto.createHash('sha256').update(pass).digest();
-  const b = crypto.createHash('sha256').update(APP_PASSWORD).digest();
-  return crypto.timingSafeEqual(a, b);
+  const c = /(?:^|;\s*)mystock_auth=([a-f0-9]+)/.exec(req.headers.cookie || '');
+  if (c && sameText(c[1], SESSION)) return true;
+  const m = /^Basic (.+)$/.exec(req.headers.authorization || ''); // curl 등 도구용
+  return !!m && sameText(Buffer.from(m[1], 'base64').toString('utf8').split(':').slice(1).join(':'), APP_PASSWORD);
+}
+const LOGIN_HTML = (err) => `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141922"><title>MyStock 로그인</title><link rel="icon" href="/icon.svg">
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1016;color:#e3e7ef;font:15px -apple-system,'Segoe UI','Malgun Gothic',sans-serif}
+form{width:min(320px,86vw);background:#141922;border:1px solid #252d3d;border-radius:14px;padding:28px 22px;text-align:center}
+h1{color:#f5b400;margin:0 0 6px;font-size:24px}p{color:#8a93a6;margin:0 0 18px;font-size:13px}
+input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:8px;border:1px solid #3a4356;background:#1a2030;color:#e3e7ef}
+button{width:100%;margin-top:12px;font-size:16px;font-weight:700;padding:12px;border:0;border-radius:8px;background:#f5b400;color:#000}
+.err{color:#f04452;margin-top:10px;font-size:13px}</style></head><body>
+<form method="POST" action="/login"><h1>MyStock</h1><p>비밀번호를 입력하세요</p>
+<input type="password" name="password" autocomplete="current-password" autofocus required>
+<button type="submit">들어가기</button>${err ? '<div class="err">비밀번호가 틀렸습니다</div>' : ''}</form></body></html>`;
+let loginFails = 0; // 연속 실패 시 응답을 늦춰 무차별 대입 방지
+async function handleLogin(req, res) {
+  if (req.method !== 'POST') return send(res, 200, LOGIN_HTML(false), 'text/html; charset=utf-8');
+  let raw = '';
+  for await (const c of req) { raw += c; if (raw.length > 4096) break; }
+  const pass = new URLSearchParams(raw).get('password') || '';
+  if (!APP_PASSWORD || !sameText(pass, APP_PASSWORD)) {
+    loginFails++;
+    await new Promise((r) => setTimeout(r, Math.min(5000, 400 * loginFails)));
+    return send(res, 401, LOGIN_HTML(true), 'text/html; charset=utf-8');
+  }
+  loginFails = 0;
+  const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  res.writeHead(303, { Location: '/', 'Set-Cookie': `${COOKIE}=${SESSION}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${secure}`, 'Cache-Control': 'no-store' });
+  res.end();
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   if (url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain'); // 클라우드 상태 확인용
-  if (!authorized(req)) {
-    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="MyStock", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('비밀번호가 필요합니다');
+  if (url.pathname === '/login') return handleLogin(req, res);
+  if (!OPEN_PATHS.has(url.pathname) && !authorized(req)) {
+    if (url.pathname.startsWith('/api/')) return send(res, 401, { error: 'login required' });
+    res.writeHead(302, { Location: '/login', 'Cache-Control': 'no-store' });
+    return res.end();
   }
   try {
     if (req.method === 'POST' && url.pathname === '/api/valuation/config') {

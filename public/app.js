@@ -4,6 +4,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const api = async (path) => {
   const r = await fetch(path);
+  if (r.status === 401) { location.href = '/login'; throw new Error('로그인 필요'); } // 클라우드 비밀번호 잠금
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
