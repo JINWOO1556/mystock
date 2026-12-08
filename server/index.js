@@ -1,0 +1,511 @@
+// MyStock 로컬 서버 — http://localhost:3000
+const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const symbols = require('./symbols');
+const themes = require('./themes');
+const yahoo = require('./sources/yahoo');
+const naver = require('./sources/naver');
+const sec = require('./sources/sec');
+const finra = require('./sources/finra');
+const valuation = require('./valuation');
+const sentiment = require('./sentiment');
+const { get, cached } = require('./net');
+
+const PORT = Number(process.env.PORT) || 3000;
+const PUBLIC = path.join(__dirname, '..', 'public');
+const LIB = path.join(__dirname, '..', 'node_modules', 'lightweight-charts', 'dist', 'lightweight-charts.standalone.production.js');
+
+const INDICES = [
+  { symbol: '^KS11', name: '코스피' }, { symbol: '^KQ11', name: '코스닥' },
+  { symbol: '^GSPC', name: 'S&P 500' }, { symbol: '^IXIC', name: '나스닥' }, { symbol: '^DJI', name: '다우' },
+  { symbol: '^SOX', name: '필라델피아 반도체' }, { symbol: '^RUT', name: '러셀2000' }, { symbol: '^VIX', name: 'VIX' },
+  { symbol: 'NQ=F', name: '나스닥 선물' }, { symbol: 'ES=F', name: 'S&P 선물' },
+  { symbol: 'KRW=X', name: '원/달러' }, { symbol: '^TNX', name: '미 10년물' }, { symbol: 'CL=F', name: 'WTI' },
+  { symbol: 'GC=F', name: '금' }, { symbol: 'BTC-USD', name: '비트코인' },
+];
+
+const raw = (v) => (v && typeof v === 'object' && 'raw' in v ? v.raw : v);
+const isKR = (sym) => /\.(KS|KQ)$/.test(sym);
+const codeOf = (sym) => sym.replace(/\.(KS|KQ)$/, '');
+
+// ---------------- 시장 세션 ----------------
+const SECTOR_KO = {
+  Technology: '기술', 'Communication Services': '커뮤니케이션 서비스', 'Consumer Cyclical': '경기소비재', 'Consumer Defensive': '필수소비재',
+  Healthcare: '헬스케어', 'Financial Services': '금융', Industrials: '산업재', Energy: '에너지', Utilities: '유틸리티',
+  'Real Estate': '부동산', 'Basic Materials': '소재',
+};
+
+async function sessionInfo() {
+  const base = sessionInfoLocal();
+  // 미국은 네이버의 장 운영시간(서머타임·휴장 반영)을 우선 사용
+  try {
+    const t = await naver.usMarketTimes();
+    const now = Date.now();
+    const inside = (a, b) => t[a] && t[b] && now >= Date.parse(t[a]) && now < Date.parse(t[b]);
+    let us = null;
+    if (inside('overnightOpeningTime', 'overnightClosingTime')) us = 'day';
+    else if (inside('preMarketOpeningTime', 'preMarketClosingTime')) us = 'pre';
+    else if (inside('regularMarketOpeningTime', 'regularMarketClosingTime')) us = 'regular';
+    else if (inside('afterMarketOpeningTime', 'afterMarketClosingTime')) us = 'post';
+    if (us) base.us = us;
+    base.usTimes = t;
+  } catch {}
+  return base;
+}
+
+function sessionInfoLocal() {
+  const now = new Date();
+  const part = (tz) => {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+    const g = (t) => f.find((x) => x.type === t).value;
+    return { wd: g('weekday'), min: Number(g('hour')) * 60 + Number(g('minute')) };
+  };
+  const ny = part('America/New_York');
+  const kr = part('Asia/Seoul');
+  const weekdayNY = !['Sat', 'Sun'].includes(ny.wd);
+  let us = 'closed';
+  if (weekdayNY) {
+    if (ny.min >= 240 && ny.min < 570) us = 'pre';
+    else if (ny.min >= 570 && ny.min < 960) us = 'regular';
+    else if (ny.min >= 960 && ny.min < 1200) us = 'post';
+  }
+  // 데이장(오버나잇/주간거래): 일~목 21:00 ET → 다음날 04:00 ET (네이버 운영시간 기준)
+  const overnight = (ny.min >= 1260 && ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'].includes(ny.wd)) || (ny.min < 240 && ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(ny.wd));
+  if (overnight) us = 'day';
+  let krs = 'closed';
+  if (!['Sat', 'Sun'].includes(kr.wd)) {
+    if (kr.min >= 480 && kr.min < 530) krs = 'nxt-pre';
+    else if (kr.min >= 540 && kr.min < 930) krs = 'regular';
+    else if (kr.min >= 930 && kr.min < 1200) krs = 'nxt-after';
+  }
+  return { us, kr: krs, serverTime: now.toISOString() };
+}
+
+// ---------------- 시세 ----------------
+async function quoteOne(sym) {
+  if (isKR(sym)) {
+    try {
+      return await naver.quote(codeOf(sym), sym);
+    } catch {}
+  }
+  const [q] = await yahoo.quotes([sym]);
+  return q || null;
+}
+
+async function quoteMany(list) {
+  const qs = await yahoo.quotes(list).catch(() => []);
+  const m = new Map(qs.map((q) => [q.symbol, q]));
+  const infos = await Promise.all(list.map((s) => symbols.lookup(s).catch(() => null)));
+  // 이름은 종목목록 우선, 미국 종목은 한글명(nameKo)도 함께
+  return list.map((s, i) => ({
+    ...(m.get(s) || { symbol: s }),
+    name: infos[i]?.market !== 'INDEX' ? infos[i]?.name : undefined,
+    nameKo: infos[i]?.country === 'US' && infos[i]?.market !== 'INDEX' ? naver.usNameKoCached(s) : undefined,
+  }));
+}
+
+// ---------------- 기업 정보 ----------------
+async function profile(sym) {
+  const info = await symbols.lookup(sym);
+  if (isKR(sym)) {
+    const p = await naver.profile(codeOf(sym)).catch(() => ({}));
+    return { ...info, ...p };
+  }
+  const [s, nv] = await Promise.all([yahoo.summary(sym).catch(() => ({})), naver.usDetail(sym).catch(() => null)]);
+  const ap = s.assetProfile || {};
+  const fd = s.financialData || {};
+  const ks = s.defaultKeyStatistics || {};
+  const sd = s.summaryDetail || {};
+  const rt = s.recommendationTrend?.trend?.[0];
+  return {
+    ...info,
+    sector: ap.sector, sectorKo: SECTOR_KO[ap.sector], industry: ap.industry, industryKo: nv?.industryKo, nameKo: nv?.nameKo,
+    description: ap.longBusinessSummary, descriptionKo: nv?.overviewKo, website: ap.website, employees: ap.fullTimeEmployees,
+    country_hq: ap.country,
+    stats: {
+      marketCap: raw(sd.marketCap), beta: raw(sd.beta), trailingPE: raw(sd.trailingPE), forwardPE: raw(sd.forwardPE),
+      pbr: raw(ks.priceToBook), psr: raw(sd.priceToSalesTrailing12Months), pegRatio: raw(ks.pegRatio), evToEbitda: raw(ks.enterpriseToEbitda),
+      roe: raw(fd.returnOnEquity), roa: raw(fd.returnOnAssets), grossMargin: raw(fd.grossMargins), operatingMargin: raw(fd.operatingMargins), profitMargin: raw(fd.profitMargins),
+      revenueGrowth: raw(fd.revenueGrowth), earningsGrowth: raw(fd.earningsGrowth), debtToEquity: raw(fd.debtToEquity), currentRatio: raw(fd.currentRatio),
+      dividendYield: raw(sd.dividendYield), payoutRatio: raw(sd.payoutRatio), sharesOutstanding: raw(ks.sharesOutstanding), floatShares: raw(ks.floatShares),
+      heldByInsiders: raw(ks.heldPercentInsiders), heldByInstitutions: raw(ks.heldPercentInstitutions),
+    },
+    consensus: {
+      targetMean: raw(fd.targetMeanPrice), targetHigh: raw(fd.targetHighPrice), targetLow: raw(fd.targetLowPrice),
+      analysts: raw(fd.numberOfAnalystOpinions), recommendation: fd.recommendationKey,
+      trend: rt ? { strongBuy: rt.strongBuy, buy: rt.buy, hold: rt.hold, sell: rt.sell, strongSell: rt.strongSell } : null,
+    },
+    earningsDate: (s.calendarEvents?.earnings?.earningsDate || []).map((d) => d.fmt),
+  };
+}
+
+// ---------------- 재무 ----------------
+async function financials(sym, period) {
+  if (isKR(sym)) return naver.financials(codeOf(sym), period);
+  const [yf, sf] = await Promise.all([yahoo.financials(sym, period).catch(() => null), sec.facts(sym).catch(() => null)]);
+  const f = sf?.[period === 'quarterly' ? 'quarterly' : 'annual'];
+  if (!yf) throw new Error('재무 데이터 없음');
+  if (f) {
+    // Yahoo 에 기간 컬럼이 없으면 SEC 기간으로 구성
+    if (!yf.columns.length) {
+      const ends = Object.keys(f.NetIncome || f.TotalRevenue || {}).sort().slice(period === 'quarterly' ? -8 : -6);
+      yf.columns = ends;
+      for (const r of yf.rows) r.values = ends.map(() => null);
+    }
+    const near = (m, d) => {
+      if (!m) return null;
+      if (m[d] != null) return m[d];
+      // 결산일이 며칠 차이나는 경우(52/53주 회계연도) 허용
+      const t = new Date(d).getTime();
+      const k = Object.keys(m).find((x) => Math.abs(new Date(x).getTime() - t) < 8 * 86400000);
+      return k ? m[k] : null;
+    };
+    for (const r of yf.rows) {
+      if (!f[r.key]) continue;
+      r.values = r.values.map((v, i) => v ?? near(f[r.key], yf.columns[i]));
+    }
+  }
+  return yf;
+}
+
+// ---------------- 공시/뉴스 ----------------
+async function filings(sym) {
+  if (isKR(sym)) {
+    const [d, n] = await Promise.all([naver.disclosures(codeOf(sym)).catch(() => []), naver.news(codeOf(sym)).catch(() => [])]);
+    return { filings: d, news: n, source: 'KRX/DART (네이버 증권 경유)' };
+  }
+  return { filings: await sec.filings(sym).catch(() => []), news: [], source: 'SEC EDGAR' };
+}
+
+// ---------------- 적정주가 ----------------
+// 버핏 지수(시가총액 ÷ GDP): 세계은행 최신 연도 값 × (현재 지수 ÷ 그해 연말 지수) 로 현재값 추정
+const BUFFETT_INDEX = { US: ['^W5000', '윌셔5000'], KR: ['^KS11', '코스피'] };
+async function buffettIndicator(country) {
+  const wb = await cached('wb:mcap', 86400, () =>
+    get('https://api.worldbank.org/v2/country/US;KR/indicator/CM.MKT.LCAP.GD.ZS?format=json&mrv=8')
+  );
+  const iso = country === 'US' ? 'USA' : 'KOR';
+  const row = (wb[1] || []).filter((x) => x.countryiso3code === iso && x.value != null).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!row) return { value: null, note: '세계은행 데이터 없음' };
+  const [idx, idxName] = BUFFETT_INDEX[country];
+  const ch = await yahoo.chart(idx, '1mo', '10y');
+  const inYear = ch.candles.filter((c) => c.time.startsWith(row.date));
+  const base = inYear[inYear.length - 1]?.close;
+  const now = ch.candles[ch.candles.length - 1]?.close;
+  if (!base || !now) return { value: null, note: '지수 데이터 없음' };
+  const v = (row.value * now) / base;
+  const grade = v < 75 ? '저평가' : v < 90 ? '적정' : v < 115 ? '약간 고평가' : v < 140 ? '고평가' : '매우 고평가';
+  return {
+    value: v, grade, baseYear: row.date, baseValue: row.value,
+    formula: `${row.date}년 ${row.value.toFixed(0)}%(세계은행) × ${idxName} ${now.toFixed(0)} ÷ ${row.date}년말 ${base.toFixed(0)}`,
+  };
+}
+
+async function valuationFor(sym, extra) {
+  const country = isKR(sym) ? 'KR' : 'US';
+  const p = valuation.paramsFor(country, sym, extra);
+  const [yfin, summ, tnx, buffett] = await Promise.all([
+    country === 'US' ? financials(sym, 'annual').catch(() => null) : yahoo.financials(sym, 'annual').catch(() => null),
+    yahoo.summary(sym).catch(() => ({})),
+    yahoo.quotes(['^TNX']).catch(() => []),
+    buffettIndicator(country).catch((e) => ({ value: null, note: e.message })),
+  ]);
+  const fd = summ.financialData || {};
+  const ks = summ.defaultKeyStatistics || {};
+  const sd = summ.summaryDetail || {};
+  const cols = yfin?.columns || [];
+  const Y = (k) => yfin?.rows.find((r) => r.key === k)?.values || [];
+  const last = (k) => { const v = Y(k); for (let i = v.length - 1; i >= 0; i--) if (v[i] != null) return v[i]; return null; };
+  const inp = {};
+  let naverYear = {}; // 연도 → {eps,bps,roe,dps} (한국: 지배주주 기준 지표 우선)
+
+  if (country === 'KR') {
+    const code = codeOf(sym);
+    const [q, ig, nf, yq] = await Promise.all([
+      naver.quote(code, sym), naver.profile(code).catch(() => ({})), naver.financials(code, 'annual').catch(() => null),
+      yahoo.quotes([sym]).catch(() => []),
+    ]);
+    Object.assign(inp, {
+      price: q.regularMarketPrice, epsTTM: q.epsTrailingTwelveMonths, epsForward: q.epsForward, bps: q.bookValue,
+      dps: q.dividend, targetMean: ig.consensus?.targetMean, shares: yq[0]?.sharesOutstanding,
+    });
+    if (nf) {
+      const row = (k) => nf.rows.find((r) => r.key === k)?.values || [];
+      const [roe, eps, bps, dps, rev] = [row('ROE'), row('EPS'), row('BPS'), row('주당배당금'), row('매출액')];
+      const idxE = nf.columns.findIndex((c) => c.includes('(E)'));
+      const actual = nf.columns.map((c, i) => (!c.includes('(E)') ? i : -1)).filter((i) => i >= 0);
+      const lastA = actual.filter((i) => roe[i] != null).pop();
+      const pick = idxE >= 0 && roe[idxE] != null ? idxE : lastA;
+      if (pick != null) inp.roe = roe[pick] / 100;
+      inp.roeBasis = pick === idxE ? '컨센서스 예상' : '최근 실적';
+      // 성장률 추정: 컨센서스 EPS ÷ 최근 실적 EPS − 1
+      const lastEps = actual.map((i) => eps[i]).filter((v) => v != null).pop();
+      if (idxE >= 0 && eps[idxE] > 0 && lastEps > 0) inp.growthEstimate = eps[idxE] / lastEps - 1;
+      const lastRev = actual.map((i) => rev[i]).filter((v) => v != null).pop();
+      if (lastRev && inp.shares) inp.revenuePerShareNaver = (lastRev * 1e8) / inp.shares;
+      nf.columns.forEach((c, i) => {
+        const m = c.match(/(\d{4})\.(\d{2})/);
+        if (m && !c.includes('(E)')) naverYear[m[1]] = { epsTTM: eps[i], bps: bps[i], roe: roe[i] != null ? roe[i] / 100 : null, dps: dps[i], month: m[2] };
+      });
+    }
+  } else {
+    const q = await quoteOne(sym);
+    const trend = summ.earningsTrend?.trend || [];
+    const g5 = raw(trend.find((t) => t.period === '+5y')?.growth);
+    const g1 = raw(trend.find((t) => t.period === '+1y')?.growth);
+    Object.assign(inp, {
+      price: q?.regularMarketPrice ?? raw(fd.currentPrice), epsTTM: raw(ks.trailingEps) ?? q?.epsTrailingTwelveMonths, epsForward: raw(ks.forwardEps) ?? q?.epsForward,
+      bps: raw(ks.bookValue) ?? q?.bookValue, roe: raw(fd.returnOnEquity), roeBasis: 'TTM',
+      growthEstimate: g5 ?? g1 ?? raw(fd.earningsGrowth) ?? null,
+      targetMean: raw(fd.targetMeanPrice), targetLow: raw(fd.targetLowPrice), targetHigh: raw(fd.targetHighPrice), analystCount: raw(fd.numberOfAnalystOpinions),
+      dps: raw(sd.dividendRate) ?? raw(sd.trailingAnnualDividendRate) ?? null,
+      shares: raw(ks.sharesOutstanding) || q?.sharesOutstanding,
+    });
+    const tn = tnx[0]?.regularMarketPrice;
+    if (tn) inp.bondYield = tn / 100;
+  }
+
+  // 공통: 현재 시점 재무 (Yahoo quoteSummary 우선, 없으면 최근 결산)
+  const sh = inp.shares || last('DilutedAverageShares');
+  inp.shares = sh;
+  const perSh = (v) => (v != null && sh ? v / sh : null);
+  inp.marketCap = raw(sd.marketCap) || (inp.price && sh ? inp.price * sh : null);
+  inp.fcfPerShare = perSh(raw(fd.freeCashflow) ?? last('FreeCashFlow'));
+  inp.revenuePerShare = perSh(raw(fd.totalRevenue) ?? last('TotalRevenue')) ?? inp.revenuePerShareNaver ?? null;
+  delete inp.revenuePerShareNaver;
+  inp.ebitda = raw(fd.ebitda) ?? last('EBITDA');
+  const debt = raw(fd.totalDebt) ?? last('TotalDebt');
+  const cash = raw(fd.totalCash) ?? last('CashAndCashEquivalents');
+  inp.netDebt = debt != null || cash != null ? (debt || 0) - (cash || 0) : null;
+  inp.niPerShare = inp.epsTTM ?? perSh(last('NetIncome'));
+  inp.daPerShare = perSh(last('DepreciationAndAmortization'));
+  inp.capexPerShare = perSh(last('CapitalExpenditure'));
+  inp.currentAssets = last('CurrentAssets');
+  inp.totalLiabilities = last('TotalLiabilitiesNetMinorityInterest');
+  inp.ebit = last('EBIT') ?? last('OperatingIncome');
+  inp.investedCapital = last('InvestedCapital');
+
+  // 연도별 포인트 (밴드 차트용)
+  const hist = [];
+  const at = (k, i) => Y(k)[i] ?? null;
+  cols.forEach((d, i) => {
+    const s = at('DilutedAverageShares', i) || sh;
+    const ps = (v) => (v != null && s ? v / s : null);
+    const ni = at('NetIncome', i);
+    const eq = at('StockholdersEquity', i);
+    const debtI = at('TotalDebt', i);
+    const cashI = at('CashAndCashEquivalents', i);
+    const pt = {
+      date: d, shares: s,
+      epsTTM: at('DilutedEPS', i) ?? ps(ni), bps: ps(eq), roe: ni != null && eq ? ni / eq : null,
+      fcfPerShare: ps(at('FreeCashFlow', i)), revenuePerShare: ps(at('TotalRevenue', i)), ebitda: at('EBITDA', i),
+      netDebt: debtI != null || cashI != null ? (debtI || 0) - (cashI || 0) : null,
+      niPerShare: ps(ni), daPerShare: ps(at('DepreciationAndAmortization', i)), capexPerShare: ps(at('CapitalExpenditure', i)),
+      currentAssets: at('CurrentAssets', i), totalLiabilities: at('TotalLiabilitiesNetMinorityInterest', i),
+      dps: at('CashDividendsPaid', i) != null ? ps(Math.abs(at('CashDividendsPaid', i))) : null,
+      growthEstimate: inp.growthEstimate, bondYield: inp.bondYield,
+    };
+    const nv = naverYear[d.slice(0, 4)];
+    if (nv) {
+      for (const k of ['epsTTM', 'bps', 'roe', 'dps']) if (nv[k] != null) pt[k] = nv[k];
+      pt.niPerShare = nv.epsTTM ?? pt.niPerShare;
+      delete naverYear[d.slice(0, 4)];
+    }
+    hist.push(pt);
+  });
+  // Yahoo 에 없는 연도는 네이버 지표만으로
+  for (const [y, nv] of Object.entries(naverYear)) hist.push({ date: `${y}-${nv.month}-28`, ...nv, niPerShare: nv.epsTTM, growthEstimate: inp.growthEstimate });
+  hist.sort((a, b) => a.date.localeCompare(b.date));
+
+  const result = valuation.compute(inp, p);
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    symbol: sym, country, inputs: inp, params: p, ...result,
+    history: valuation.history(hist, p, result, today),
+    market: {
+      buffett,
+      cape: { value: null, note: '실러 CAPE 데이터(엑셀 파일)를 읽으려면 xlsx 패키지 설치 허가가 필요합니다.' },
+    },
+  };
+}
+
+// ---------------- 옵션 ----------------
+async function optionsFor(sym, date) {
+  if (isKR(sym)) return { unsupported: '한국 개별주식 옵션은 거래가 거의 없어 제공하지 않습니다 (코스피200 옵션은 추후 KIS API로 연동 예정).' };
+  const r = await yahoo.options(sym, date);
+  if (!r) return { expirations: [], calls: [], puts: [] };
+  const o = r.options?.[0] || { calls: [], puts: [] };
+  const pick = (c) => ({
+    strike: c.strike, last: c.lastPrice, bid: c.bid, ask: c.ask, change: c.change, changePercent: c.percentChange,
+    volume: c.volume || 0, openInterest: c.openInterest || 0, iv: c.impliedVolatility, itm: c.inTheMoney, contract: c.contractSymbol,
+  });
+  const calls = o.calls.map(pick);
+  const puts = o.puts.map(pick);
+  const sum = (a, k) => a.reduce((s, x) => s + (x[k] || 0), 0);
+  // Max Pain: 만기 시 옵션 매수자 총 손실이 최대(=매도자 지급액 최소)인 행사가
+  const strikes = [...new Set([...calls, ...puts].map((x) => x.strike))].sort((a, b) => a - b);
+  let maxPain = null;
+  let best = Infinity;
+  for (const k of strikes) {
+    const pay = calls.reduce((s, c) => s + Math.max(0, k - c.strike) * c.openInterest, 0) + puts.reduce((s, p) => s + Math.max(0, p.strike - k) * p.openInterest, 0);
+    if (pay < best) { best = pay; maxPain = k; }
+  }
+  return {
+    underlying: r.quote?.regularMarketPrice, expirations: r.expirationDates, expiration: o.expirationDate,
+    calls, puts,
+    summary: {
+      callVolume: sum(calls, 'volume'), putVolume: sum(puts, 'volume'), callOI: sum(calls, 'openInterest'), putOI: sum(puts, 'openInterest'),
+      pcrVolume: sum(calls, 'volume') ? sum(puts, 'volume') / sum(calls, 'volume') : null,
+      pcrOI: sum(calls, 'openInterest') ? sum(puts, 'openInterest') / sum(calls, 'openInterest') : null,
+      maxPain,
+    },
+  };
+}
+
+// ---------------- 공매도 / 다크풀 ----------------
+async function shortFor(sym) {
+  if (isKR(sym)) return { unsupported: '한국 공매도 데이터는 KRX 정보데이터시스템 로그인이 필요해 아직 미연동입니다. (KIS API 키 등록 시 연동 예정)', link: `https://data.krx.co.kr/` };
+  const [daily, s] = await Promise.all([finra.shortVolume(sym, 30).catch(() => []), yahoo.summary(sym).catch(() => ({}))]);
+  const ks = s.defaultKeyStatistics || {};
+  return {
+    interest: {
+      sharesShort: raw(ks.sharesShort), sharesShortPriorMonth: raw(ks.sharesShortPriorMonth), shortPercentOfFloat: raw(ks.shortPercentOfFloat),
+      shortRatio: raw(ks.shortRatio), date: ks.dateShortInterest?.fmt,
+    },
+    daily,
+  };
+}
+
+async function darkpoolFor(sym) {
+  if (isKR(sym)) return { unsupported: '한국 시장에는 미국식 다크풀(ATS) 공시 제도가 없습니다. (넥스트레이드 대체거래소 체결은 시세에 포함)' };
+  const [weekly, venues, daily, ch] = await Promise.all([
+    finra.atsWeekly(sym).catch(() => []), finra.atsByVenue(sym).catch(() => ({ venues: [] })),
+    finra.shortVolume(sym, 30).catch(() => []), yahoo.chart(sym, '1d', '3mo').catch(() => null),
+  ]);
+  const volByDate = new Map((ch?.candles || []).map((c) => [c.time, c.volume]));
+  const offExchange = daily.map((d) => ({ date: d.date, offExchange: d.offExchange, total: volByDate.get(d.date) || null, ratio: volByDate.get(d.date) ? d.offExchange / volByDate.get(d.date) : null }));
+  // 주간 총 거래량 대비 ATS 비중
+  const weeklyOut = weekly.map((w) => {
+    const start = new Date(w.week);
+    let tot = 0;
+    for (let i = 0; i < 7; i++) {
+      const k = new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10);
+      tot += volByDate.get(k) || 0;
+    }
+    return { ...w, totalVolume: tot || null, atsRatio: tot ? w.shares / tot : null };
+  });
+  return { weekly: weeklyOut, venues, offExchange };
+}
+
+// ---------------- 테마 ----------------
+async function themeDetail(id) {
+  const t = themes.members(id, await symbols.all());
+  if (!t) return null;
+  const top = t.members.slice(0, 80);
+  const qs = await quoteMany(top.map((m) => m.symbol));
+  t.members = top.map((m, i) => ({ ...m, quote: qs[i] }));
+  return t;
+}
+
+// ---------------- HTTP ----------------
+const routes = {
+  '/api/search': async (q) => {
+    const list = await symbols.search(q.get('q'));
+    // 미국 종목 한글명 (상위 10개만 조회, 이후엔 파일 캐시)
+    return list.map((s, i) => (s.country === 'US' && i < 10 ? { ...s, nameKo: naver.usNameKoCached(s.symbol) } : s));
+  },
+  '/api/session': () => sessionInfo(),
+  '/api/fx': async () => {
+    const [q] = await yahoo.quotes(['KRW=X']);
+    return { usdkrw: q?.regularMarketPrice, time: q?.regularMarketTime };
+  },
+  '/api/indices': async () => {
+    const qs = await quoteMany(INDICES.map((i) => i.symbol));
+    return INDICES.map((i, k) => ({ ...i, ...qs[k], name: i.name }));
+  },
+  '/api/stock': async (q) => {
+    const sym = q.get('symbol');
+    const isUSStock = !isKR(sym) && !/[\^=]/.test(sym) && !sym.endsWith('-USD');
+    const [info, quote, nv] = await Promise.all([symbols.lookup(sym), quoteOne(sym), isUSStock ? naver.usDetail(sym).catch(() => null) : null]);
+    if (nv && quote) quote.naverOver = nv.over; // 데이장/프리/애프터 (네이버)
+    return { ...info, nameKo: nv?.nameKo, industryKo: nv?.industryKo, quote };
+  },
+  '/api/quotes': (q) => quoteMany((q.get('symbols') || '').split(',').filter(Boolean)),
+  '/api/chart': (q) => yahoo.chart(q.get('symbol'), q.get('interval') || '1d', q.get('range') || undefined),
+  '/api/profile': (q) => profile(q.get('symbol')),
+  '/api/financials': (q) => financials(q.get('symbol'), q.get('period') || 'annual'),
+  '/api/filings': (q) => filings(q.get('symbol')),
+  '/api/valuation': (q) => valuationFor(q.get('symbol'), q.get('p') ? JSON.parse(q.get('p')) : {}),
+  '/api/valuation/config': () => valuation.loadConfig(),
+  '/api/options': async (q) => { const o = await optionsFor(q.get('symbol'), q.get('date')); if (o && !o.unsupported && o.calls?.length) o.opinion = await sentiment.options(q.get('symbol'), o).catch(() => null); return o; },
+  '/api/short': async (q) => { const o = await shortFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.short(o); } catch {} } return o; },
+  '/api/darkpool': async (q) => { const o = await darkpoolFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.darkpool(o); } catch {} } return o; },
+  '/api/themes': () => themes.list(),
+  '/api/theme': (q) => themeDetail(q.get('id')),
+};
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml' };
+
+function send(res, code, body, type = 'application/json; charset=utf-8') {
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+async function readBody(req) {
+  let s = '';
+  for await (const c of req) s += c;
+  return s ? JSON.parse(s) : {};
+}
+
+// 비밀번호 잠금: 환경변수 APP_PASSWORD 가 있으면 브라우저 기본 로그인 창으로 보호 (아이디는 아무거나)
+const APP_PASSWORD = process.env.APP_PASSWORD || '';
+function authorized(req) {
+  if (!APP_PASSWORD) return true;
+  const m = /^Basic (.+)$/.exec(req.headers.authorization || '');
+  if (!m) return false;
+  const pass = Buffer.from(m[1], 'base64').toString('utf8').split(':').slice(1).join(':');
+  const a = crypto.createHash('sha256').update(pass).digest();
+  const b = crypto.createHash('sha256').update(APP_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  if (url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain'); // 클라우드 상태 확인용
+  if (!authorized(req)) {
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="MyStock", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('비밀번호가 필요합니다');
+  }
+  try {
+    if (req.method === 'POST' && url.pathname === '/api/valuation/config') {
+      const body = await readBody(req);
+      const cfg = valuation.loadConfig();
+      if (body.symbol) cfg.overrides[body.symbol] = body.params;
+      else if (body.country) cfg[body.country] = { ...cfg[body.country], ...body.params };
+      valuation.saveConfig(cfg);
+      return send(res, 200, { ok: true });
+    }
+    if (url.pathname.startsWith('/api/')) {
+      const h = routes[url.pathname];
+      if (!h) return send(res, 404, { error: 'not found' });
+      return send(res, 200, await h(url.searchParams));
+    }
+    if (url.pathname === '/lib/lightweight-charts.js') return send(res, 200, fs.readFileSync(LIB), MIME['.js']);
+    const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
+    if (!file.startsWith(PUBLIC) || !fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
+    send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+  } catch (e) {
+    console.error(url.pathname, e.message);
+    send(res, 500, { error: e.message });
+  }
+});
+
+// 내 PC: 127.0.0.1 (나만 접속) · 클라우드(PORT 환경변수 있음): 0.0.0.0
+const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+server.listen(PORT, HOST, () => {
+  console.log(`MyStock 실행 중 → http://localhost:${PORT}${APP_PASSWORD ? ' (비밀번호 잠금 켜짐)' : ''}`);
+  symbols.ensure().catch((e) => console.error('종목 목록 로드 실패', e.message));
+});

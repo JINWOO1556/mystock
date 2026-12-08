@@ -1,0 +1,96 @@
+{
+  "_설명": "적정주가 계산 파라미터. 화면 적정주가 탭에서 수정·저장하면 갱신됩니다. aaaYield=null 이면 미 10년물 금리 + aaaSpread 자동 사용. reliabilityWeighting=true 면 반영비중 = 가중치 × 신뢰도.",
+  "KR": {
+    "reliabilityWeighting": true,
+    "requiredReturn": 0.08,
+    "targetPER": 10,
+    "perBand": 0.2,
+    "srimDecay": [
+      1,
+      0.9,
+      0.8
+    ],
+    "srimRoeCap": 0.4,
+    "targetEvEbitda": 6,
+    "targetPSR": 1,
+    "aaaYield": 0.035,
+    "aaaSpread": 0.008,
+    "maintenanceCapexRatio": 0.7,
+    "pbrGrowth": 0.03,
+    "pegGrowthCap": 0.3,
+    "grahamGrowthCap": 0.15,
+    "lynchMultiple": 15,
+    "ddmGrowth": 0.03,
+    "dcf": {
+      "years": 5,
+      "growth": null,
+      "growthCap": 0.2,
+      "terminalGrowth": 0.02,
+      "discountRate": 0.09
+    },
+    "weights": {
+      "per": 0.12,
+      "srim": 0.12,
+      "dcf": 0.12,
+      "analyst": 0.12,
+      "evEbitda": 0.1,
+      "owner": 0.08,
+      "pbr": 0.07,
+      "peg": 0.07,
+      "grahamG": 0.05,
+      "lynch": 0.04,
+      "graham": 0.04,
+      "psr": 0.04,
+      "ddm": 0.02,
+      "ncav": 0.01
+    }
+  },
+  "US": {
+    "reliabilityWeighting": true,
+    "requiredReturn": 0.09,
+    "targetPER": 18,
+    "perBand": 0.2,
+    "srimDecay": [
+      1,
+      0.9,
+      0.8
+    ],
+    "srimRoeCap": 0.4,
+    "targetEvEbitda": 12,
+    "targetPSR": 3,
+    "aaaYield": null,
+    "aaaSpread": 0.008,
+    "maintenanceCapexRatio": 0.7,
+    "pbrGrowth": 0.03,
+    "pegGrowthCap": 0.3,
+    "grahamGrowthCap": 0.15,
+    "lynchMultiple": 15,
+    "ddmGrowth": 0.03,
+    "dcf": {
+      "years": 5,
+      "growth": null,
+      "growthCap": 0.25,
+      "terminalGrowth": 0.025,
+      "discountRate": 0.09
+    },
+    "weights": {
+      "per": 0.12,
+      "srim": 0.12,
+      "dcf": 0.12,
+      "analyst": 0.12,
+      "evEbitda": 0.1,
+      "owner": 0.08,
+      "pbr": 0.07,
+      "peg": 0.07,
+      "grahamG": 0.05,
+      "lynch": 0.04,
+      "graham": 0.04,
+      "psr": 0.04,
+      "ddm": 0.02,
+      "ncav": 0.01
+    }
+  },
+  "overrides": {
+    "_예시": "종목별 개별 설정. 예) \"NVDA\": { \"targetPER\": 35 }, \"005930.KS\": { \"targetPER\": 12 }"
+  }
+}

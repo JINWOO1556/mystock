@@ -1,0 +1,91 @@
+{
+  "_설명": "종목 카테고리(테마) 정의. members.KR = 6자리 종목코드, members.US = 티커. keywords = 한국 종목의 업종/주요제품에 이 단어가 있으면 자동 편입. 자유롭게 추가/수정하세요.",
+  "themes": [
+    {
+      "id": "semi", "name": "반도체",
+      "keywords": ["반도체"],
+      "members": {
+        "KR": ["005930", "000660", "042700", "000990", "403870", "058470", "240810", "039030", "357780", "036930"],
+        "US": ["NVDA", "AMD", "AVGO", "TSM", "INTC", "MU", "QCOM", "ASML", "AMAT", "LRCX", "KLAC", "ARM", "MRVL", "TXN", "ADI", "ON", "MCHP", "SMCI"]
+      }
+    },
+    {
+      "id": "ev", "name": "전기차",
+      "keywords": ["전기자동차"],
+      "members": {
+        "KR": ["005380", "000270", "012330", "204320"],
+        "US": ["TSLA", "RIVN", "LCID", "NIO", "XPEV", "LI", "GM", "F"]
+      }
+    },
+    {
+      "id": "battery", "name": "2차전지·배터리",
+      "keywords": ["이차전지", "2차전지", "축전지", "양극재", "음극재", "전해액", "리튬"],
+      "members": {
+        "KR": ["373220", "006400", "096770", "003670", "247540", "086520", "066970", "005490", "450080"],
+        "US": ["ALB", "QS", "SLDP", "ENVX", "FLNC", "EOSE", "SQM"]
+      }
+    },
+    {
+      "id": "defense", "name": "방산",
+      "keywords": ["방위", "탄약", "유도무기", "총포"],
+      "members": {
+        "KR": ["012450", "047810", "064350", "079550", "272210", "103140"],
+        "US": ["LMT", "RTX", "NOC", "GD", "LHX", "BA", "HII", "KTOS", "AVAV", "PLTR"]
+      }
+    },
+    {
+      "id": "ship", "name": "조선",
+      "keywords": ["선박", "조선"],
+      "members": { "KR": ["009540", "329180", "042660", "010140", "443060"], "US": [] }
+    },
+    {
+      "id": "power", "name": "원전·전력인프라",
+      "keywords": ["원자력", "변압기", "전력"],
+      "members": {
+        "KR": ["034020", "052690", "015760", "267260", "298040", "010120", "051600"],
+        "US": ["CEG", "VST", "OKLO", "SMR", "CCJ", "GEV", "ETN", "VRT", "NNE", "LEU"]
+      }
+    },
+    {
+      "id": "ai", "name": "AI·빅테크",
+      "keywords": [],
+      "members": {
+        "KR": ["035420", "035720", "307950"],
+        "US": ["MSFT", "GOOGL", "META", "AMZN", "AAPL", "ORCL", "PLTR", "CRM", "NOW", "SNOW", "CRWV"]
+      }
+    },
+    {
+      "id": "bio", "name": "바이오·제약",
+      "keywords": ["의약품", "바이오"],
+      "members": {
+        "KR": ["207940", "068270", "196170", "000100", "326030", "128940"],
+        "US": ["LLY", "NVO", "JNJ", "ABBV", "MRK", "PFE", "AMGN", "VRTX", "REGN"]
+      }
+    },
+    {
+      "id": "robot", "name": "로봇",
+      "keywords": ["로봇"],
+      "members": { "KR": ["277810", "454910", "108490"], "US": ["ISRG", "TER", "SYM", "SERV"] }
+    },
+    {
+      "id": "space", "name": "우주항공",
+      "keywords": ["항공기", "우주", "위성"],
+      "members": { "KR": ["099320", "012450", "047810"], "US": ["RKLB", "ASTS", "LUNR", "PL", "BA"] }
+    },
+    {
+      "id": "quantum", "name": "양자컴퓨터",
+      "keywords": ["양자"],
+      "members": { "KR": [], "US": ["IONQ", "RGTI", "QBTS", "QUBT"] }
+    },
+    {
+      "id": "crypto", "name": "가상자산",
+      "keywords": [],
+      "members": { "KR": [], "US": ["COIN", "MSTR", "HOOD", "MARA", "RIOT", "CRCL"] }
+    },
+    {
+      "id": "finance", "name": "금융",
+      "keywords": ["은행", "금융지주"],
+      "members": { "KR": ["105560", "055550", "086790", "316140", "138040"], "US": ["JPM", "BAC", "GS", "MS", "WFC", "C"] }
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "mystock",
+  "version": "1.0.0",
+  "description": "개인용 한국/미국 주식 분석 앱",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "lightweight-charts": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

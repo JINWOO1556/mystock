@@ -1,0 +1,15 @@
+# Render.com 배포 설정 (Blueprint) — 저장소를 연결하면 이 파일대로 서버가 만들어짐
+services:
+  - type: web
+    name: mystock
+    runtime: node
+    region: singapore        # 한국 데이터 소스와 가까운 지역
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_PASSWORD     # 접속 비밀번호 — Render 화면에서 직접 입력 (저장소에는 안 올라감)
+        sync: false
+      - key: NODE_VERSION
+        value: "22"

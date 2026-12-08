@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#141922" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MyStock" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>MyStock</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/lib/lightweight-charts.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="menu-btn" class="menu-btn" aria-label="메뉴">☰</button>
+    <div class="logo">MyStock</div>
+    <div class="search">
+      <input id="search" type="text" placeholder="종목명 · 코드 · 티커 검색 (예: 삼성전자, 005930, NVDA)" autocomplete="off" />
+      <div id="search-results" class="dropdown hidden"></div>
+    </div>
+    <div class="sessions">
+      <div class="sess-group"><span class="sess-label">🇰🇷</span>
+        <span class="sess" data-mkt="kr" data-s="nxt-pre">NXT프리</span>
+        <span class="sess" data-mkt="kr" data-s="regular">정규장</span>
+        <span class="sess" data-mkt="kr" data-s="nxt-after">NXT애프터</span>
+      </div>
+      <div class="sess-group"><span class="sess-label">🇺🇸</span>
+        <span class="sess" data-mkt="us" data-s="day">데이장</span>
+        <span class="sess" data-mkt="us" data-s="pre">프리장</span>
+        <span class="sess" data-mkt="us" data-s="regular">정규장</span>
+        <span class="sess" data-mkt="us" data-s="post">애프터장</span>
+      </div>
+      <div class="clock" id="clock"></div>
+    </div>
+  </header>
+
+  <div class="ticker-strip" id="indices"></div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <section>
+        <h3>⭐ 즐겨찾기 <span class="hint">(검색 결과·표의 ☆로 추가)</span></h3>
+        <ul id="watchlist" class="list"></ul>
+      </section>
+      <section>
+        <h3>카테고리</h3>
+        <ul id="themes" class="list"></ul>
+      </section>
+    </aside>
+
+    <main id="main">
+      <!-- 종목 화면 -->
+      <div id="stock-view" class="hidden">
+        <div class="stock-head">
+          <div class="title-row">
+            <button id="star" class="star" title="관심종목">☆</button>
+            <h1 id="s-name"></h1>
+            <span id="s-code" class="muted"></span>
+            <span id="s-market" class="badge"></span>
+            <span id="s-themes"></span>
+          </div>
+          <div class="price-row">
+            <span id="s-price" class="price"></span>
+            <span id="s-change" class="change"></span>
+            <span id="s-state" class="badge"></span>
+            <span id="s-ext" class="ext"></span>
+          </div>
+          <div id="s-keystats" class="keystats"></div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="chart-toolbar">
+            <div class="btn-group" id="intervals">
+              <button data-i="5m" class="us-only">분봉(세션)</button>
+              <button data-i="1d" class="active">일봉</button>
+              <button data-i="1wk">주봉</button>
+              <button data-i="1mo">월봉</button>
+            </div>
+            <div class="btn-group" id="mas">
+              <button data-ma="5" title="5봉 이동평균">MA5</button>
+              <button data-ma="20" class="active" title="20봉 이동평균">MA20</button>
+              <button data-ma="60" class="active" title="60봉 이동평균">MA60</button>
+              <button data-ma="120" title="120봉 이동평균">MA120</button>
+            </div>
+            <span class="muted" style="font-size:11px">MA<span class="tr">(이동평균선)</span></span>
+            <button id="toggle-trend" class="toggle">추세선</button>
+            <button id="toggle-fair" class="toggle">적정주가 선</button>
+            <div class="compare">
+              <input id="compare-input" placeholder="비교 추가 (예: ^GSPC, ^KS11, NVDA)" />
+              <div id="compare-results" class="dropdown hidden"></div>
+              <span id="compare-chips"></span>
+            </div>
+          </div>
+          <div id="chart" class="chart"></div>
+          <div id="chart-legend" class="legend"></div>
+        </div>
+
+        <nav class="tabs" id="tabs">
+          <button data-tab="overview" class="active">개요</button>
+          <button data-tab="financials">재무제표</button>
+          <button data-tab="filings">공시·뉴스 <span id="new-dot" class="dot hidden"></span></button>
+          <button data-tab="valuation">적정주가</button>
+          <button data-tab="options">옵션</button>
+          <button data-tab="short">공매도</button>
+          <button data-tab="darkpool">다크풀</button>
+        </nav>
+        <div id="tab-body" class="card tab-body"></div>
+      </div>
+
+      <!-- 카테고리 화면 -->
+      <div id="theme-view" class="hidden"></div>
+
+      <!-- 홈 -->
+      <div id="home-view">
+        <div class="card fav-wrap">
+          <div class="fav-head">
+            <h2>⭐ 즐겨찾기 <span class="muted" id="fav-sub"></span></h2>
+            <div class="fav-add search"><input id="fav-input" type="text" placeholder="＋ 종목 추가 (이름·코드·티커)" autocomplete="off" /><div id="fav-results" class="dropdown hidden"></div></div>
+          </div>
+          <div id="fav-grid" class="fav-grid"></div>
+        </div>
+        <div class="card">
+          <h2>시장 지수 비교</h2>
+          <div class="chart-toolbar">
+            <div class="btn-group" id="home-intervals">
+              <button data-i="1d" class="active">일봉</button>
+              <button data-i="1wk">주봉</button>
+              <button data-i="1mo">월봉</button>
+            </div>
+            <button id="home-trend" class="toggle">추세선</button>
+            <span class="muted">일봉=최근 1년 · 주봉=5년 · 월봉=10년 수익률 비교. 상단 지수 띠를 클릭하면 단독 차트.</span>
+          </div>
+          <div id="home-chart" class="chart"></div>
+          <div id="home-legend" class="legend"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
