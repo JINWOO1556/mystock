@@ -1,0 +1,14 @@
+# Render 무료 서버는 15분 동안 접속이 없으면 잠들어 첫 접속이 30초~1분 걸림
+# → GitHub이 10분마다 /healthz(로그인 불필요, "ok"만 응답)를 호출해 깨워 둠
+# 끄려면 GitHub 저장소 Actions 탭에서 이 워크플로를 Disable
+name: keep-alive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -fsS -m 90 --retry 2 https://mystock-e0y9.onrender.com/healthz

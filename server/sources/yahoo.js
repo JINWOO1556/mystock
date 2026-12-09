@@ -31,7 +31,8 @@ async function chart(symbol, interval = '1d', range) {
     const candles = [];
     for (let i = 0; i < ts.length; i++) {
       if (q.open[i] == null || q.close[i] == null) continue;
-      const c = { time: ts[i], open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i], volume: q.volume[i] || 0 };
+      const rd = (v) => (Math.abs(v) >= 1 ? Math.round(v * 100) / 100 : Math.round(v * 1e5) / 1e5); // 전송량 절감
+      const c = { time: ts[i], open: rd(q.open[i]), high: rd(q.high[i]), low: rd(q.low[i]), close: rd(q.close[i]), volume: q.volume[i] || 0 };
       if (intraday && isUS) c.session = usSession(ts[i]);
       candles.push(c);
     }

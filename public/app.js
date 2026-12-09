@@ -417,6 +417,7 @@ const homeOn = () => {
 };
 const home = { chart: null, lines: {}, trends: {}, data: {}, interval: '1d', showTrend: localStorage.getItem('mystock.trend.home') === '1' };
 const HOME_WINDOW = { '1d': 250, '1wk': 260, '1mo': 120 }; // 일봉 1년, 주봉 5년, 월봉 10년
+const HOME_RANGE = { '1d': '1y', '1wk': '5y', '1mo': '10y' }; // 위 봉 개수만큼만 서버에 요청 (속도)
 
 async function openHome(interval = home.interval) {
   clearTimers();
@@ -433,7 +434,7 @@ async function openHome(interval = home.interval) {
   home.lines = {};
   home.trends = {};
   const pf = { type: 'custom', formatter: (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%' };
-  const res = await Promise.all(HOME_SET.map(([s]) => api(`/api/chart?symbol=${encodeURIComponent(s)}&interval=${interval}`).catch(() => null)));
+  const res = await Promise.all(HOME_SET.map(([s]) => api(`/api/chart?symbol=${encodeURIComponent(s)}&interval=${interval}&range=${HOME_RANGE[interval]}`).catch(() => null)));
   if (state.symbol) return;
   res.forEach((r, i) => {
     const [sym, name] = HOME_SET[i];
@@ -503,7 +504,7 @@ async function drawThemeCharts(t) {
     const mem = pickThemeMembers(t, country);
     if (!mem.length) { el.innerHTML = '<div class="muted" style="padding:30px">이 카테고리에 해당 나라 종목이 없습니다</div>'; leg.innerHTML = ''; continue; }
     el.innerHTML = '<div class="loading">차트 불러오는 중…</div>';
-    const res = await Promise.all(mem.map((m) => api(`/api/chart?symbol=${encodeURIComponent(m.symbol)}&interval=${interval}`).catch(() => null)));
+    const res = await Promise.all(mem.map((m) => api(`/api/chart?symbol=${encodeURIComponent(m.symbol)}&interval=${interval}&range=${HOME_RANGE[interval]}`).catch(() => null)));
     if (themeView.id !== t.id || themeView.interval !== interval) return;
     const chart = makeChart(el);
     themeView.charts[country] = chart;

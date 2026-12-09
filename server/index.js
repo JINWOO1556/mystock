@@ -1,6 +1,7 @@
 // MyStock 로컬 서버 — http://localhost:3000
 const http = require('http');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
 
@@ -449,9 +450,36 @@ const routes = {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
-function send(res, code, body, type = 'application/json; charset=utf-8') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+// 응답 압축(gzip): JSON·JS는 1/5~1/10 로 줄어 휴대폰에서 체감 속도가 크게 좋아짐
+function send(res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', ...extra };
+  const req = res.req;
+  if (buf.length > 1024 && /\bgzip\b/.test(req?.headers['accept-encoding'] || '') && /json|javascript|css|html|svg|text/.test(type)) {
+    buf = zlib.gzipSync(buf, { level: 6 });
+    headers['Content-Encoding'] = 'gzip';
+    headers['Vary'] = 'Accept-Encoding';
+  }
+  res.writeHead(code, headers);
+  res.end(buf);
+}
+
+// 정적 파일: 내용 해시(ETag)로 바뀌지 않았으면 304(다시 안 받음). 차트 라이브러리는 7일 캐시
+const staticCache = new Map();
+function sendStatic(req, res, file, type, maxAge = 0) {
+  const st = fs.statSync(file);
+  let e = staticCache.get(file);
+  if (!e || e.mtime !== st.mtimeMs) {
+    const buf = fs.readFileSync(file);
+    e = { mtime: st.mtimeMs, buf, etag: '"' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '"' };
+    staticCache.set(file, e);
+  }
+  const cc = maxAge ? `public, max-age=${maxAge}` : 'no-cache';
+  if (req.headers['if-none-match'] === e.etag) {
+    res.writeHead(304, { ETag: e.etag, 'Cache-Control': cc });
+    return res.end();
+  }
+  send(res, 200, e.buf, type, { ETag: e.etag, 'Cache-Control': cc });
 }
 
 async function readBody(req) {
@@ -525,10 +553,10 @@ const server = http.createServer(async (req, res) => {
       if (!h) return send(res, 404, { error: 'not found' });
       return send(res, 200, await h(url.searchParams));
     }
-    if (url.pathname === '/lib/lightweight-charts.js') return send(res, 200, fs.readFileSync(LIB), MIME['.js']);
+    if (url.pathname === '/lib/lightweight-charts.js') return sendStatic(req, res, LIB, MIME['.js'], 604800);
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
-    send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+    sendStatic(req, res, file, MIME[path.extname(file)] || 'application/octet-stream');
   } catch (e) {
     console.error(url.pathname, e.message);
     send(res, 500, { error: e.message });
