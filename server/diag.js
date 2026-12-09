@@ -11,6 +11,7 @@ const CHECKS = [
   ['naver-index', () => get('https://m.stock.naver.com/api/index/KOSPI/basic')],
   ['sec', () => get('https://data.sec.gov/submissions/CIK0000320193.json', { headers: { 'User-Agent': SEC_UA } })],
   ['finra', () => get('https://cdn.finra.org/equity/regsho/daily/CNMSshvol20261208.txt', { as: 'text' })],
+  ['nasdaq', () => get('https://api.nasdaq.com/api/quote/AAPL/short-interest?assetClass=stocks', { headers: { Accept: 'application/json', Origin: 'https://www.nasdaq.com', Referer: 'https://www.nasdaq.com/' } })],
   ['krx-kind', () => get('https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&marketType=stockMkt', { as: 'buffer' })],
 ];
 

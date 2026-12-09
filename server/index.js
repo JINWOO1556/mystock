@@ -86,18 +86,44 @@ function sessionInfoLocal() {
 }
 
 // ---------------- 시세 ----------------
+// Yahoo 시세(crumb 필요)가 막히면(클라우드 IP 429 등) 종목별로 대체:
+//   한국 종목 → 네이버, 미국 종목 → 네이버 해외주식(없으면 Yahoo 차트), 지수·환율·선물 → Yahoo 차트 meta
+async function fallbackQuote(sym) {
+  const isIdx = /^\^|=/.test(sym);
+  try {
+    if (isKR(sym) && !isIdx) {
+      const q = await naver.quote(codeOf(sym), sym);
+      if (q && q.marketCap == null && q.marketCapText) q.marketCap = naver.parseKoMoney(q.marketCapText);
+      return q;
+    }
+    if (!isIdx) {
+      const q = await naver.usQuote(sym).catch(() => null);
+      if (q?.regularMarketPrice != null) return q;
+    }
+  } catch {}
+  return yahoo.chartQuote(sym).catch(() => null);
+}
+async function quotesSafe(list) {
+  try {
+    const qs = await yahoo.quotes(list);
+    if (qs.length) return qs;
+  } catch {}
+  const out = await Promise.all(list.map((s) => fallbackQuote(s)));
+  return out.filter(Boolean);
+}
+
 async function quoteOne(sym) {
   if (isKR(sym)) {
     try {
       return await naver.quote(codeOf(sym), sym);
     } catch {}
   }
-  const [q] = await yahoo.quotes([sym]);
+  const [q] = await quotesSafe([sym]);
   return q || null;
 }
 
 async function quoteMany(list) {
-  const qs = await yahoo.quotes(list).catch(() => []);
+  const qs = await quotesSafe(list).catch(() => []);
   const m = new Map(qs.map((q) => [q.symbol, q]));
   const infos = await Promise.all(list.map((s) => symbols.lookup(s).catch(() => null)));
   // 이름은 종목목록 우선, 미국 종목은 한글명(nameKo)도 함께
@@ -211,7 +237,7 @@ async function valuationFor(sym, extra) {
   const [yfin, summ, tnx, buffett] = await Promise.all([
     country === 'US' ? financials(sym, 'annual').catch(() => null) : yahoo.financials(sym, 'annual').catch(() => null),
     yahoo.summary(sym).catch(() => ({})),
-    yahoo.quotes(['^TNX']).catch(() => []),
+    quotesSafe(['^TNX']).catch(() => []),
     buffettIndicator(country).catch((e) => ({ value: null, note: e.message })),
   ]);
   const fd = summ.financialData || {};
@@ -227,7 +253,7 @@ async function valuationFor(sym, extra) {
     const code = codeOf(sym);
     const [q, ig, nf, yq] = await Promise.all([
       naver.quote(code, sym), naver.profile(code).catch(() => ({})), naver.financials(code, 'annual').catch(() => null),
-      yahoo.quotes([sym]).catch(() => []),
+      quotesSafe([sym]).catch(() => []),
     ]);
     Object.assign(inp, {
       price: q.regularMarketPrice, epsTTM: q.epsTrailingTwelveMonths, epsForward: q.epsForward, bps: q.bookValue,
@@ -355,6 +381,7 @@ async function optionsFor(sym, date) {
     if (pay < best) { best = pay; maxPain = k; }
   }
   return {
+    source: r.source || 'yahoo',
     underlying: r.quote?.regularMarketPrice, expirations: r.expirationDates, expiration: o.expirationDate,
     calls, puts,
     summary: {
@@ -371,13 +398,16 @@ async function shortFor(sym) {
   if (isKR(sym)) return { unsupported: '한국 공매도 데이터는 KRX 정보데이터시스템 로그인이 필요해 아직 미연동입니다. (KIS API 키 등록 시 연동 예정)', link: `https://data.krx.co.kr/` };
   const [daily, s] = await Promise.all([finra.shortVolume(sym, 30).catch(() => []), yahoo.summary(sym).catch(() => ({}))]);
   const ks = s.defaultKeyStatistics || {};
-  return {
-    interest: {
-      sharesShort: raw(ks.sharesShort), sharesShortPriorMonth: raw(ks.sharesShortPriorMonth), shortPercentOfFloat: raw(ks.shortPercentOfFloat),
-      shortRatio: raw(ks.shortRatio), date: ks.dateShortInterest?.fmt,
-    },
-    daily,
+  let interest = {
+    sharesShort: raw(ks.sharesShort), sharesShortPriorMonth: raw(ks.sharesShortPriorMonth), shortPercentOfFloat: raw(ks.shortPercentOfFloat),
+    shortRatio: raw(ks.shortRatio), date: ks.dateShortInterest?.fmt,
   };
+  if (interest.sharesShort == null) {
+    // Yahoo 차단 시 Nasdaq 공매도 잔고. 유통주식 수가 없어 상장주식 수 기준 비율(approx)
+    const [nq, q] = await Promise.all([require('./sources/nasdaq').shortInterest(sym).catch(() => null), naver.usQuote(sym).catch(() => null)]);
+    if (nq) interest = { ...nq, shortPercentOfFloat: nq.sharesShort && q?.sharesOutstanding ? nq.sharesShort / q.sharesOutstanding : null, approx: true, source: 'nasdaq' };
+  }
+  return { interest, daily };
 }
 
 async function darkpoolFor(sym) {
@@ -420,7 +450,7 @@ const routes = {
   },
   '/api/session': () => sessionInfo(),
   '/api/fx': async () => {
-    const [q] = await yahoo.quotes(['KRW=X']);
+    const [q] = await quotesSafe(['KRW=X']);
     return { usdkrw: q?.regularMarketPrice, time: q?.regularMarketTime };
   },
   '/api/indices': async () => {

@@ -1329,7 +1329,7 @@ TABS.options = async (body, sym, date) => {
   const d = (ts) => new Date(ts * 1000).toISOString().slice(0, 10);
   const cell = (x) => (x ? `<td>${x.last?.toFixed(2)}</td><td>${x.bid?.toFixed(2)}/${x.ask?.toFixed(2)}</td><td>${fmtNum(x.volume)}</td><td>${fmtNum(x.openInterest)}</td><td>${pct1(x.iv)}</td>` : '<td></td><td></td><td></td><td></td><td></td>');
   body.innerHTML = `${opinionBanner(o.opinion)}<div class="chart-toolbar"><label class="muted">만기일 <select id="opt-exp">${o.expirations.map((e) => `<option value="${e}" ${e === o.expiration ? 'selected' : ''}>${d(e)}</option>`).join('')}</select></label>
-      <span class="muted">기초자산 ${money(px, sym)} · ${ko('Yahoo Finance')} (15분 지연) · 옵션 가격은 1주 기준 달러</span></div>
+      <span class="muted">기초자산 ${money(px, sym)} · ${o.source === 'nasdaq' ? 'Nasdaq.com (지연 · Yahoo 차단으로 대체, 내재변동성 IV 없음)' : ko('Yahoo Finance') + ' (15분 지연)'} · 옵션 가격은 1주 기준 달러</span></div>
     <div class="grid" style="margin-bottom:14px">
       <div class="stat"><div class="k">${ko('Put/Call')} 거래량 기준</div><div class="v">${s.pcrVolume?.toFixed(2) ?? '-'}</div></div>
       <div class="stat"><div class="k">${ko('Put/Call')} 미결제약정 기준</div><div class="v">${s.pcrOI?.toFixed(2) ?? '-'}</div></div>
@@ -1358,9 +1358,9 @@ TABS.short = async (body, sym) => {
   if (s.unsupported) return (body.innerHTML = `<div class="notice">${esc(s.unsupported)} ${s.link ? `<a href="${s.link}" target="_blank">KRX 정보데이터시스템</a>` : ''}</div>`);
   const i = s.interest;
   body.innerHTML = `${opinionBanner(s.opinion)}<div class="grid" style="margin-bottom:14px">
-      <div class="stat"><div class="k">공매도 잔고 (${esc(i.date || '')})</div><div class="v">${fmtBig(i.sharesShort)}</div></div>
+      <div class="stat"><div class="k">공매도 잔고 (${esc(i.date || '')}${i.source === 'nasdaq' ? ' · Nasdaq' : ''})</div><div class="v">${fmtBig(i.sharesShort)}</div></div>
       <div class="stat"><div class="k">전월 대비</div><div class="v ${cls(i.sharesShort - i.sharesShortPriorMonth)}">${i.sharesShortPriorMonth ? pct((i.sharesShort / i.sharesShortPriorMonth - 1) * 100, 1) : '-'}</div></div>
-      <div class="stat"><div class="k">유통주식 대비</div><div class="v">${pct1(i.shortPercentOfFloat)}</div></div>
+      <div class="stat"><div class="k">${i.approx ? '상장주식 대비' : '유통주식 대비'}</div><div class="v">${pct1(i.shortPercentOfFloat)}</div></div>
       <div class="stat"><div class="k">${ko('Days to Cover')}</div><div class="v">${i.shortRatio ?? '-'}</div></div>
     </div>
     <h2>일별 공매도 거래량 <span class="muted">${ko('FINRA Reg SHO')} (장외 보고분 기준) · 막대=공매도/장외거래량, 선=공매도 비율</span></h2>

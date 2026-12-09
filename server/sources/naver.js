@@ -97,6 +97,45 @@ function usNameKoCached(ticker) {
   return null;
 }
 
+/** "1,217조 7,067억" / "5조 1,238억 USD" → 숫자 */
+function parseKoMoney(t) {
+  if (!t) return null;
+  const s = String(t).replace(/,/g, '');
+  let v = 0;
+  const jo = /([\d.]+)\s*조/.exec(s);
+  const eok = /([\d.]+)\s*억/.exec(s);
+  const man = /([\d.]+)\s*만/.exec(s);
+  if (jo) v += +jo[1] * 1e12;
+  if (eok) v += +eok[1] * 1e8;
+  if (man) v += +man[1] * 1e4;
+  return v || null;
+}
+
+/** 미국 종목 시세 (Yahoo 차단 시 대체). 필드 이름은 Yahoo 시세와 동일하게 */
+async function usQuote(ticker) {
+  const info = await usLookup(ticker).catch(() => null);
+  if (!info) return null;
+  const b = await cached(`nv:usb:${info.reuters}`, 5, () => get(`https://api.stock.naver.com/stock/${info.reuters}/basic`));
+  const t = Object.fromEntries((b.stockItemTotalInfos || []).map((x) => [x.code, x.value]));
+  const px = num(b.closePriceRaw);
+  const ch = num(b.compareToPreviousClosePriceRaw);
+  const dy = num(t.dividendYieldRatio);
+  return {
+    symbol: ticker, shortName: b.stockNameEng, nameKo: b.stockName, currency: 'USD',
+    marketState: b.marketStatus === 'OPEN' ? 'REGULAR' : 'CLOSED',
+    regularMarketPrice: px, regularMarketChange: ch, regularMarketChangePercent: num(b.fluctuationsRatioRaw),
+    regularMarketPreviousClose: px != null && ch != null ? px - ch : num(t.basePrice),
+    regularMarketTime: b.localTradedAt ? Math.floor(new Date(b.localTradedAt).getTime() / 1000) : null,
+    regularMarketOpen: num(b.openPriceRaw), regularMarketDayHigh: num(b.highPriceRaw), regularMarketDayLow: num(b.lowPriceRaw),
+    regularMarketVolume: num(b.accumulatedTradingVolumeRaw),
+    marketCap: num(b.marketValueFullRaw), sharesOutstanding: b.countOfListedStock || null,
+    trailingPE: num(t.per), epsTrailingTwelveMonths: num(t.eps), priceToBook: num(t.pbr), bookValue: num(t.bps),
+    dividendYield: dy, trailingAnnualDividendYield: dy != null ? dy / 100 : null,
+    fiftyTwoWeekHigh: num(t.highPriceOf52Weeks), fiftyTwoWeekLow: num(t.lowPriceOf52Weeks),
+    source: 'naver',
+  };
+}
+
 async function usDetail(ticker) {
   const info = await usLookup(ticker).catch(() => null);
   if (!info) return null;
@@ -164,4 +203,4 @@ async function news(code) {
   });
 }
 
-module.exports = { quote, profile, financials, disclosures, news, num, usLookup, usNameKoCached, usDetail, usMarketTimes };
+module.exports = { quote, profile, financials, disclosures, news, num, usLookup, usNameKoCached, usDetail, usMarketTimes, usQuote, parseKoMoney };

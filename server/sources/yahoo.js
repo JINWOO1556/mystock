@@ -79,6 +79,27 @@ async function quotes(symbols) {
   });
 }
 
+/** crumb 없이 되는 v8 차트의 meta 로 시세 만들기 (지수·환율·선물·미국 종목 대체용) */
+async function chartQuote(symbol) {
+  return cached(`cq:${symbol}`, 15, async () => {
+    const j = await get(`${Q1}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5d`);
+    const r = j.chart?.result?.[0];
+    const m = r?.meta;
+    if (!m || m.regularMarketPrice == null) return null;
+    // 전일 종가: 일봉 중 마지막 거래일 이전 봉의 종가
+    const closes = (r.indicators?.quote?.[0]?.close || []).filter((v) => v != null);
+    const prev = m.previousClose ?? (closes.length >= 2 ? closes[closes.length - 2] : m.chartPreviousClose);
+    const px = m.regularMarketPrice;
+    return {
+      symbol, shortName: m.shortName || m.longName || symbol, longName: m.longName, currency: m.currency,
+      fullExchangeName: m.fullExchangeName, regularMarketPrice: px, regularMarketTime: m.regularMarketTime,
+      regularMarketPreviousClose: prev, regularMarketChange: prev ? px - prev : null, regularMarketChangePercent: prev ? (px / prev - 1) * 100 : null,
+      regularMarketDayHigh: m.regularMarketDayHigh, regularMarketDayLow: m.regularMarketDayLow, regularMarketVolume: m.regularMarketVolume,
+      fiftyTwoWeekHigh: m.fiftyTwoWeekHigh, fiftyTwoWeekLow: m.fiftyTwoWeekLow, source: 'yahoo-chart',
+    };
+  });
+}
+
 async function summary(symbol) {
   return cached(`qs:${symbol}`, 600, async () => {
     const modules = 'assetProfile,summaryDetail,defaultKeyStatistics,financialData,calendarEvents,recommendationTrend,earningsTrend,price';
@@ -89,8 +110,15 @@ async function summary(symbol) {
 
 async function options(symbol, date) {
   return cached(`opt:${symbol}:${date || ''}`, 60, async () => {
-    const j = await yahooGet(`${Q2}/v7/finance/options/${encodeURIComponent(symbol)}${date ? `?date=${date}` : ''}`);
-    return j.optionChain?.result?.[0];
+    try {
+      const j = await yahooGet(`${Q2}/v7/finance/options/${encodeURIComponent(symbol)}${date ? `?date=${date}` : ''}`);
+      return j.optionChain?.result?.[0];
+    } catch (e) {
+      // Yahoo 인증이 막히면(클라우드 IP) Nasdaq 공개 옵션 체인으로 대체 (IV 없음)
+      const alt = await require('./nasdaq').options(symbol, date).catch(() => null);
+      if (alt) return alt;
+      throw e;
+    }
   });
 }
 
@@ -139,4 +167,4 @@ async function financials(symbol, period = 'annual') {
   });
 }
 
-module.exports = { chart, quotes, summary, options, financials, usSession };
+module.exports = { chart, chartQuote, quotes, summary, options, financials, usSession };

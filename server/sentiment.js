@@ -74,7 +74,7 @@ function short(s) {
     else if (f >= SHORT.highFloat) { level = '높은 편'; tone = 'bear'; }
     else if (f >= SHORT.lowFloat) level = '보통';
     else { level = '낮은 편'; tone = 'bull'; }
-    points.push(`공매도 잔고 = 유통주식의 ${pc(f)} (${level})`);
+    points.push(`공매도 잔고 = ${i.approx ? '상장주식' : '유통주식'}의 ${pc(f)} (${level})`);
   }
   if (i.shortRatio != null) {
     points.push(i.shortRatio >= SHORT.highDtc ? `전부 되사는 데 ${i.shortRatio}일 — 숏커버(급등) 가능성 있음` : `전부 되사는 데 ${i.shortRatio}일 — 부담 크지 않음`);

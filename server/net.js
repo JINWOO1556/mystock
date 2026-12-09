@@ -46,15 +46,34 @@ async function post(url, body, { headers = {} } = {}) {
 
 // ---- Yahoo crumb (옵션/quoteSummary/quote 에 필요) ----
 let yahooAuth = null; // { cookie, crumb, exp }
+let crumbBlockedUntil = process.env.YAHOO_FORCE_BLOCK ? Infinity : 0; // YAHOO_FORCE_BLOCK=1 → 차단 상황 테스트용; // 클라우드 IP는 Yahoo가 429로 막는 경우가 많음 → 막히면 10분간 시도 안 함
 async function yahooCrumb(force = false) {
   if (!force && yahooAuth && yahooAuth.exp > Date.now()) return yahooAuth;
+  if (Date.now() < crumbBlockedUntil) {
+    const e = new Error('Yahoo 인증(crumb) 차단 중');
+    e.status = 429;
+    throw e;
+  }
   const r = await fetch('https://fc.yahoo.com', { headers: { 'User-Agent': UA }, redirect: 'manual' }).catch(() => null);
   const setCookie = r ? r.headers.getSetCookie?.() || [] : [];
   const cookie = setCookie.map((c) => c.split(';')[0]).join('; ');
-  const crumb = await get('https://query2.finance.yahoo.com/v1/test/getcrumb', { headers: { Cookie: cookie }, as: 'text' });
+  let crumb = null;
+  let lastErr = null;
+  for (const host of ['query2', 'query1']) {
+    try {
+      crumb = await get(`https://${host}.finance.yahoo.com/v1/test/getcrumb`, { headers: { Cookie: cookie }, as: 'text' });
+      if (crumb && crumb.length < 40) break;
+      crumb = null;
+    } catch (e) { lastErr = e; }
+  }
+  if (!crumb) {
+    crumbBlockedUntil = Date.now() + 10 * 60 * 1000;
+    throw lastErr || new Error('Yahoo crumb 발급 실패');
+  }
   yahooAuth = { cookie, crumb, exp: Date.now() + 6 * 3600 * 1000 };
   return yahooAuth;
 }
+const yahooBlocked = () => Date.now() < crumbBlockedUntil;
 
 /** crumb 이 필요한 Yahoo API 호출 (실패 시 1회 재발급) */
 async function yahooGet(url) {
@@ -69,4 +88,4 @@ async function yahooGet(url) {
   }
 }
 
-module.exports = { get, post, cached, yahooGet, UA, SEC_UA };
+module.exports = { get, post, cached, yahooGet, yahooBlocked, UA, SEC_UA };

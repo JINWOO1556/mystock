@@ -12,7 +12,9 @@ Claude는 이 프로젝트에서 작업할 때 이 문서를 먼저 읽는다. �
 - `PORT` 환경변수가 있으면 0.0.0.0 으로 열림, 없으면(내 PC) 127.0.0.1
 - 모바일: 폭 760px 이하에서 ☰ 버튼으로 사이드바 서랍, 지금 열린 장만 표시, 홈 화면에 추가(manifest.json) 가능
 - 한계: 무료 플랜은 15분 미사용 시 잠들고 첫 접속에 30초~1분. 디스크가 재배포 때 초기화되므로 화면에서 저장한 적정주가 설정은 사라짐 → 영구 반영은 `server/valuation.config.json` 수정 후 커밋
-- `data/universe.json` 은 종목 목록 초기값으로 저장소에 포함 (클라우드에서 KRX 목록을 못 받아도 검색 가능)
+- `data/universe.json` 은 종목 목록 초기값으로 저장소에 포함 (클라우드에서 KRX KIND 가 403 차단 → 이 파일로 검색)
+- **클라우드에서 Yahoo 인증(crumb) API가 429 차단됨** (차트 v8 은 됨). 대체: 시세 = 네이버(한국·미국) / Yahoo 차트 meta(지수·환율·선물) → `quotesSafe()`, 옵션·공매도 잔고 = `sources/nasdaq.js`. 차단되면 10분간 crumb 재시도 안 함. 기업 상세 지표(ROE·베타 등 quoteSummary)는 클라우드에서 비어 있을 수 있음
+- 진단: `/healthz/sources` (로그인 불필요, 각 데이터 사이트 응답 여부만). 로컬에서 차단 상황 재현: `YAHOO_FORCE_BLOCK=1`
 
 ## 요구사항 (사용자 원본 기준)
 1. 한국(코스피/코스닥/코넥스) + 미국(NASDAQ/NYSE/AMEX/ARCA/BATS) 전 종목 검색
@@ -74,8 +76,8 @@ public/                 index.html, style.css, app.js (바닐라 JS, 해시 라�
 | 한국 재무 | 네이버(FnGuide) | 현금흐름 없음 → DCF용 FCF는 Yahoo에서 |
 | 미국 공시 | SEC EDGAR | 키 불필요. User-Agent 필수 (net.js SEC_UA) |
 | 한국 공시 | 네이버(KIND/DART 경유) | DART 원문은 OpenDART 키 등록 시 개선 가능 |
-| 옵션 | Yahoo | 15분 지연, 미국만 |
-| 공매도 | FINRA Reg SHO + Yahoo 잔고 | 미국만. 한국은 KRX 로그인 필요로 미연동 |
+| 옵션 | Yahoo → (차단 시) Nasdaq.com | 15분 지연, 미국만. Nasdaq 대체 시 IV 없음·가까운 만기 9개 |
+| 공매도 | FINRA Reg SHO + Yahoo 잔고 → (차단 시) Nasdaq 잔고 | 미국만. Nasdaq 대체 시 비율은 상장주식 기준. 한국은 KRX 로그인 필요로 미연동 |
 | 다크풀 | FINRA ATS 주간 | 2~4주 지연 공개. 한국은 제도 없음 |
 | SAVE(오선) | iOS 앱, 공개 API 없음 | 미연동. 앱 내부 API 무단 수집은 하지 않음 |
 
