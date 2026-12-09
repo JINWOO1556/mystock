@@ -533,6 +533,7 @@ async function handleLogin(req, res) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   if (url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain'); // 클라우드 상태 확인용
+  if (url.pathname === '/healthz/sources') return send(res, 200, await require('./diag').sources()); // 데이터 사이트 연결 진단 (내용 없음)
   if (url.pathname === '/login') return handleLogin(req, res);
   if (!OPEN_PATHS.has(url.pathname) && !authorized(req)) {
     if (url.pathname.startsWith('/api/')) return send(res, 401, { error: 'login required' });
