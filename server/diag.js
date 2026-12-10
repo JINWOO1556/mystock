@@ -16,6 +16,11 @@ const CHECKS = [
     try { await get('https://api.stlouisfed.org/fred/series?series_id=T10Y2Y&file_type=json' + (process.env.FRED_API_KEY ? '&api_key=' + process.env.FRED_API_KEY : '')); }
     catch (e) { if (e.status === 400 && !process.env.FRED_API_KEY) return; throw new Error('HTTP ' + (e.status || e.name)); }
   }],
+  ['fred-ipv4', () => new Promise((ok, no) => { // IPv6 경로 문제인지 확인용
+    const r = require('https').get('https://api.stlouisfed.org/fred/series?series_id=T10Y2Y&file_type=json', { family: 4, timeout: 15000 }, (res) => { res.resume(); res.statusCode < 500 ? ok() : no(new Error('HTTP ' + res.statusCode)); });
+    r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', no);
+  })],
+  ['treasury', () => get('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/' + new Date().getFullYear() + '/all?type=daily_treasury_yield_curve&field_tdr_date_value=' + new Date().getFullYear() + '&page&_format=csv', { as: 'text' })],
   ['krx-kind', () => get('https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&marketType=stockMkt', { as: 'buffer' })],
 ];
 
