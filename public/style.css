@@ -357,3 +357,40 @@ div.krw { margin-left: 0; line-height: 1.2; }
 .fl.t-bear b { color: #3485fa; }
 .fl.t-warn b { color: #e0b341; }
 .fl.t-neutral b { color: var(--text); }
+
+/* ---------- 🌡 시장 온도 카드 (3단계) ---------- */
+.temp-card { padding: 16px 18px 10px; }
+.temp-top { display: flex; gap: 22px; align-items: stretch; }
+.temp-score { flex: 0 0 230px; border-right: 1px solid var(--line); padding-right: 20px; }
+.ts-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.ts-val { font-size: 44px; font-weight: 800; line-height: 1.1; margin: 4px 0 8px; letter-spacing: -1px; }
+.ts-val small { font-size: 15px; color: var(--muted); font-weight: 500; margin-left: 2px; letter-spacing: 0; }
+.temp-score.sig-green .ts-val { color: #2fbf71; }
+.temp-score.sig-yellow .ts-val { color: #e0b341; }
+.temp-score.sig-red .ts-val { color: #ff5a5f; }
+.ts-gauge { position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ff5a5f 0 40%, #e0b341 40% 70%, #2fbf71 70% 100%); opacity: .9; margin-bottom: 8px; }
+.ts-gauge i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 2px var(--panel); }
+.ts-text { font-weight: 700; font-size: 13px; }
+.ts-count { font-size: 12px; margin-top: 4px; }
+.temp-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.sig-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sig-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; color: var(--text); text-decoration: none; white-space: nowrap; }
+.sig-chip span { color: var(--muted); }
+.sig-chip.sig-red { border-color: rgba(255,90,95,.45); }
+.sig-chip.sig-yellow { border-color: rgba(224,179,65,.4); }
+.sig-chip:hover { background: #222a3c; }
+.temp-warn { border-top: 1px solid var(--line); padding-top: 10px; }
+.tw-title { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.tw { font-size: 13px; line-height: 1.5; padding: 4px 0; }
+.tw-syms a { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 5px; background: var(--panel2); border: 1px solid var(--line); font-size: 11px; font-weight: 700; color: var(--text); text-decoration: none; }
+.tw-none { font-size: 12px; }
+.temp-foot { margin-top: 10px; }
+.temp-foot a { color: #7fb2ff; }
+.mc-signal { font-size: 12px; margin-top: 6px; }
+.mc-signal.sig-green b { color: #2fbf71; } .mc-signal.sig-yellow b { color: #e0b341; } .mc-signal.sig-red b { color: #ff5a5f; }
+.mc-rule { font-size: 11px; color: var(--muted); margin-top: 2px; }
+@media (max-width: 760px) {
+  .temp-top { flex-direction: column; gap: 12px; }
+  .temp-score { flex: none; border-right: 0; padding-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+  .ts-val { font-size: 36px; }
+}

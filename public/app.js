@@ -348,7 +348,7 @@ const holdSyms = () => holdings().map((h) => h.symbol);
 const addHolding = (sym) => { if (!holdSyms().includes(sym)) setHoldings([...holdings(), { symbol: sym, shares: 0, avg: 0 }]); };
 const removeHolding = (sym) => setHoldings(holdings().filter((h) => h.symbol !== sym));
 
-const favCache = { fair: {}, chart: {}, flow: {} }; // 180일 차트·적정주가는 자주 안 바뀌므로 10분 보관
+const favCache = { fair: {}, chart: {}, flow: {} }; // 5일 차트는 5분, 적정주가·수급 요약은 10분 보관
 const homeState = { editing: null, Q: {} }; // editing = 수량 입력 중인 종목 (그동안 15초 갱신이 입력칸을 지우지 않게)
 
 // 시장 온도 카드용 작은 추세 그래프
@@ -374,7 +374,7 @@ const arrow = (v) => (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '');
 const shortCode = (sym) => sym.replace(/\.(KS|KQ)$/, '');
 const flag = (sym) => (isKR(sym) ? '🇰🇷' : '🇺🇸');
 
-/** 180일 가격선 + 거래량 막대. 전날보다 오른 날은 빨강, 내린 날은 파랑 (선 구간·막대 모두). avg>0 이면 평단가 점선 */
+/** 최근 5일 30분봉 가격선 + 거래량 막대. 직전 봉보다 오르면 빨강, 내리면 파랑 (선 구간·막대 모두). 날짜 경계는 세로 점선, avg>0 이면 평단가 점선 */
 function priceVolSvg(candles, sym, avg = 0) {
   const c = (candles || []).filter((x) => x.close != null);
   if (c.length < 2) return '<div class="pv-empty muted">차트 없음</div>';
@@ -388,8 +388,9 @@ function priceVolSvg(candles, sym, avg = 0) {
   const X = (i) => ((i + 0.5) * step).toFixed(1);
   const Y = (v) => (2 + (1 - (v - lo) / span) * (PH - 4)).toFixed(1);
   const vmax = Math.max(...c.map((x) => x.volume || 0)) || 1;
-  const day = (t) => (typeof t === 'number' ? new Date(t * 1000).toISOString().slice(0, 10) : String(t).slice(0, 10));
-  let up = '', dn = '', vUp = '', vDn = '', hits = '', dir = 1;
+  const when = (t) => (typeof t === 'number' ? new Date(t * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }) : String(t));
+  const dkey = (t) => (typeof t === 'number' ? new Date(t * 1000).toDateString() : String(t).slice(0, 10));
+  let up = '', dn = '', vUp = '', vDn = '', hits = '', seps = '', dir = 1;
   for (let i = 0; i < n; i++) {
     const d = i ? c[i].close - c[i - 1].close : 0;
     if (d) dir = d > 0 ? 1 : -1; // 보합이면 직전 방향 유지
@@ -400,13 +401,14 @@ function priceVolSvg(candles, sym, avg = 0) {
     const bh = Math.max(0.8, ((c[i].volume || 0) / vmax) * VH);
     const bar = `<rect x="${(i * step + 0.3).toFixed(1)}" y="${(H - bh).toFixed(1)}" width="${Math.max(step - 0.6, 0.5).toFixed(2)}" height="${bh.toFixed(1)}"/>`;
     if (dir > 0) vUp += bar; else vDn += bar;
+    if (i && dkey(c[i].time) !== dkey(c[i - 1].time)) seps += `<line x1="${(i * step).toFixed(1)}" x2="${(i * step).toFixed(1)}" y1="0" y2="${H}" stroke="#3a4356" stroke-width="1" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>`;
     const chg = i ? (c[i].close / c[i - 1].close - 1) * 100 : null;
-    const tip = `${day(c[i].time)} · 종가 ${cur(c[i].close, sym)}${chg != null ? ` (${pct(chg)})` : ''} · 거래량 ${(c[i].volume || 0).toLocaleString('ko-KR')}`;
+    const tip = `${when(c[i].time)} · ${cur(c[i].close, sym)}${chg != null ? ` (${pct(chg)})` : ''} · 거래량 ${(c[i].volume || 0).toLocaleString('ko-KR')}`;
     hits += `<rect x="${(i * step).toFixed(1)}" y="0" width="${step.toFixed(2)}" height="${H}" fill="transparent" data-tip="${esc(tip)}"/>`;
   }
   const avgLine = showAvg ? `<line x1="0" x2="${W}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="#9aa3b5" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"><title>평단가</title></line>` : '';
   return `<svg class="pv" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${avgLine}
+    ${seps}<g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${avgLine}
     <path d="${up}" fill="none" stroke="${UP}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
     <path d="${dn}" fill="none" stroke="${DOWN}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${hits}</svg>`;
 }
@@ -445,9 +447,9 @@ function paintFlow(sym) {
 function loadExtras(sym, withFair) {
   const now = Date.now();
   const ch = favCache.chart[sym];
-  if (!ch || now - ch.t > 600000) {
+  if (!ch || now - ch.t > 300000) { // 5분마다
     favCache.chart[sym] = { t: now, v: ch?.v };
-    api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=1d&range=6mo`)
+    api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=30m&range=5d`)
       .then((r) => { favCache.chart[sym].v = r.candles; paintCharts(sym); })
       .catch(() => {});
   }
@@ -531,7 +533,7 @@ function paintPortfolio() {
     <div class="pf-note muted">${hs.some((h) => isUSD(h.symbol)) ? (state.fx ? `미국 종목은 환율 ${fmtNum(state.fx, 1)}원으로 원화 환산해 합산` : '환율을 아직 못 받아 미국 종목은 합계에서 빠짐') : ''}</div>`;
   box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
     <th class="c-name">종목명<div class="s">보유 수량</div></th><th>총 수익<div class="s">평가손익</div></th><th>1주 가격<div class="s">평단가</div></th>
-    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead>
+    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">5일 가격 &amp; 거래량<div class="s">30분봉 · 점선=날짜 경계</div></th><th></th></tr></thead>
     <tbody>${rows.join('')}</tbody></table></div>`;
   hs.forEach((h) => loadExtras(h.symbol, true));
   const f = $('.pf-edit', box);
@@ -548,6 +550,69 @@ function paintPortfolio() {
   }
 }
 
+// ---------- 🌡 시장 온도 요약 카드 (3단계: 점수 + 지표별 신호 + 보유 종목 경고) ----------
+const SIG = { green: '🟢', yellow: '🟡', red: '🔴' };
+const SIG_KO = { green: '안정', yellow: '주의', red: '위험' };
+const MACRO_SHORT = { t10y2y: '금리차', us10y: '10년물', us2y: '2년물', hy: '하이일드', walcl: '연준 자산', rrp: '역레포', tga: 'TGA', vix: 'VIX', dxy: '달러', cot_es: 'S&P500 COT', cot_nq: '나스닥 COT' };
+// 레버리지·인버스 ETF: 대표 티커 + 이름에 2x/3x/Ultra/레버리지/인버스 등
+const LEV_TICKERS = new Set('TQQQ SQQQ SOXL SOXS UPRO SPXU SPXL SPXS TNA TZA TECL TECS FNGU FNGD LABU LABD NVDL NVDX NVDD TSLL TSLQ TSLT TSLZ CONL MSTU MSTX MSTZ QLD QID SSO SDS USD ROM UVXY SVXY BITX ETHU YINN YANG FAS FAZ DPST NAIL GUSH ERX KORU WEBL BULZ AMDL AAPU GGLL AMZU METU MSFU'.split(' '));
+const isLev = (sym) => LEV_TICKERS.has(sym) || /(\b[23]x\b|ultra|leveraged|레버리지|인버스|bull 3|bear 3|2배|3배)/i.test(`${homeState.Q[sym]?.name || ''} ${homeState.Q[sym]?.nameKo || ''}`);
+function macroValueShort(m) {
+  if (m.value == null) return '-';
+  if (m.vunit === '계약') return (m.value > 0 ? '+' : '') + (m.value / 1000).toFixed(0) + 'K';
+  const d = m.digits ?? 2;
+  return m.value.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + (m.vunit && !m.vunit.startsWith('%') ? m.vunit.replace(' ', '') : m.vunit || '');
+}
+/** 보유 종목 × 지표 신호 → 경고 목록 */
+function holdingWarnings(d) {
+  const hs = holdSyms();
+  if (!hs.length || !d) return [];
+  const S = Object.fromEntries(d.indicators.map((m) => [m.id, m]));
+  const lvl = (id) => S[id]?.signal?.level;
+  const out = [];
+  const lev = hs.filter(isLev), kr = hs.filter(isKR), us = hs.filter((s) => !isKR(s));
+  if (lev.length && (lvl('vix') === 'yellow' || lvl('vix') === 'red'))
+    out.push({ level: lvl('vix'), syms: lev, text: `VIX ${S.vix.value.toFixed(1)} — 변동성이 크면 레버리지·인버스 ETF는 매일 재조정 때문에 지수가 제자리여도 손실이 쌓임(변동성 끌림). 비중·보유 기간 점검` });
+  if (us.length && lvl('us10y') === 'red') out.push({ level: 'red', syms: us, text: `미 10년물 ${S.us10y.value.toFixed(2)}% — 금리 부담 구간. 성장주·기술주·나스닥 레버리지에 특히 역풍` });
+  if (kr.length && (lvl('dxy') === 'red' || lvl('dxy') === 'yellow')) out.push({ level: lvl('dxy'), syms: kr, text: '강달러 — 외국인 자금이 빠져나가기 쉬워 한국 주식에 부담' });
+  if (lvl('hy') === 'red') out.push({ level: 'red', syms: hs, text: '하이일드 스프레드 확대 — 신용 경색 신호. 부채 많은 기업·고위험 종목 비중 점검' });
+  if (lvl('t10y2y') === 'red') out.push({ level: 'red', syms: hs, text: '장단기 금리 역전 — 경기침체 선행 신호 (보통 수개월~1년 이상 앞서 나타남)' });
+  if (d.score?.level === 'red') out.push({ level: 'red', syms: hs, text: `시장 온도 ${d.score.value}점 — 위험회피 신호가 많음. 포트폴리오 전체 위험 점검` });
+  return out;
+}
+function tempCardHtml(d, compact) {
+  if (!d) return '<div class="loading">시장 온도 불러오는 중…</div>';
+  const sc = d.score || {};
+  const warns = holdingWarnings(d);
+  const chips = d.indicators.map((m) => `<a class="sig-chip sig-${m.signal?.level || 'none'}" href="#/macro" data-tip="${esc(m.name + ' — ' + (m.signal ? SIG_KO[m.signal.level] + ': ' + m.signal.text : '신호 없음') + (m.rule ? ' | 기준: ' + m.rule : ''))}">${m.signal ? SIG[m.signal.level] : '⚪'} <span>${esc(MACRO_SHORT[m.id] || m.name)}</span> <b>${esc(macroValueShort(m))}</b></a>`).join('');
+  const warnHtml = !holdSyms().length ? '<div class="muted tw-none">보유 종목을 추가하면 지표와 연결된 경고가 여기에 표시됩니다</div>'
+    : warns.length ? warns.map((w) => `<div class="tw tw-${w.level}">${SIG[w.level]} <span>${esc(w.text)}</span> <span class="tw-syms">${w.syms.map((s) => `<a href="#/stock/${encodeURIComponent(s)}">${esc(shortCode(s))}</a>`).join('')}</span></div>`).join('')
+    : '<div class="tw tw-green">🟢 <span>지금 신호 기준으로 보유 종목에 해당하는 경고가 없습니다</span></div>';
+  return `<div class="temp-top">
+    <div class="temp-score sig-${sc.level || 'none'}">
+      <div class="ts-label">🌡 시장 온도</div>
+      <div class="ts-val">${sc.value ?? '-'}<small>/100</small></div>
+      <div class="ts-gauge"><i style="left:${sc.value ?? 50}%"></i></div>
+      <div class="ts-text">${sc.level ? SIG[sc.level] : ''} ${esc(sc.label || '')}</div>
+      <div class="ts-count muted">🟢 ${sc.counts?.green ?? 0} · 🟡 ${sc.counts?.yellow ?? 0} · 🔴 ${sc.counts?.red ?? 0} (${sc.used}/${sc.total}개 지표)</div>
+    </div>
+    <div class="temp-right">
+      <div class="sig-chips">${chips}</div>
+      <div class="temp-warn"><div class="tw-title">💼 보유 종목 경고</div>${warnHtml}</div>
+    </div></div>
+    <div class="mc-src temp-foot">참고용 정보이며 매수·매도 추천이 아닙니다 · ${compact ? '<a href="#/macro">지표별 자세히 보기 →</a> · ' : ''}점수 기준: ${esc(sc.rule || '')}</div>`;
+}
+async function loadHomeMacro() {
+  const box = $('#home-temp');
+  if (!box) return;
+  if (!homeState.macro) box.innerHTML = tempCardHtml(null);
+  try {
+    if (!homeState.macro || Date.now() - homeState.macroAt > 600000) { homeState.macro = await api('/api/macro'); homeState.macroAt = Date.now(); }
+    paintHomeTemp();
+  } catch (e) { if (!homeState.macro) box.innerHTML = `<div class="mc-err">시장 온도 불러오기 실패: ${esc(e.message)}</div>`; }
+}
+function paintHomeTemp() { const box = $('#home-temp'); if (box && homeState.macro) box.innerHTML = tempCardHtml(homeState.macro, true); }
+
 function paintFavTable() {
   const box = $('#fav-table');
   if (!box) return;
@@ -556,7 +621,7 @@ function paintFavTable() {
   if (!list.length) return (box.innerHTML = '<div class="muted home-empty">아직 즐겨찾기가 없습니다. 오른쪽 위 칸이나 상단 검색에서 ☆ 를 눌러 추가하세요.</div>');
   box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
     <th class="c-name">종목명<div class="s">영문명</div></th><th>현재가<div class="s">${state.fx ? '원화 환산' : ''}</div></th><th>일간 등락<div class="s">1주당</div></th>
-    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead><tbody>
+    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">5일 가격 &amp; 거래량<div class="s">30분봉 · 점선=날짜 경계</div></th><th></th></tr></thead><tbody>
     ${list.map((sym) => {
       const q = Q[sym] || {}, px = q.regularMarketPrice;
       return `<tr data-sym="${esc(sym)}">${nameCell(sym, q, esc(q.nameKo && q.name ? q.name : sym))}
@@ -582,6 +647,7 @@ async function renderFavs() {
   if (homeState.editing) return;
   paintPortfolio();
   paintFavTable();
+  paintHomeTemp(); // 보유 종목 이름(레버리지 판별)이 들어오면 경고 다시 계산
 }
 function bindHomeTables() {
   for (const id of ['#pf-table', '#fav-table']) {
@@ -624,7 +690,8 @@ async function openHome(interval = home.interval) {
   home.interval = interval;
   show('home-view');
   renderFavs();
-  state.timers.push(setInterval(renderFavs, 15000));
+  loadHomeMacro();
+  state.timers.push(setInterval(renderFavs, 15000), setInterval(loadHomeMacro, 600000));
   $$('#home-intervals button').forEach((b) => b.classList.toggle('active', b.dataset.i === interval));
   $('#home-trend').classList.toggle('active', home.showTrend);
   const on = homeOn();
@@ -1695,7 +1762,8 @@ function macroCard(m) {
       <div class="mc-chg"><div>1주 <span class="${cls(m.change1w)}">${fmtC(m.change1w)}</span></div><div>1개월 <span class="${cls(m.change1m)}">${fmtC(m.change1m)}</span></div></div></div>
     ${m.extra ? `<div class="mc-extra">${esc(m.extra)}</div>` : ''}
     <div class="mc-spark">${m.spark?.length > 1 ? sparkSvg(m.spark) + `<div class="mc-src">최근 약 6개월${m.weekly ? ' · 주간 데이터' : ''}</div>` : ''}</div>
-    <div class="mc-signal muted">신호(🟢🟡🔴)와 기준값은 3단계에서 표시</div>
+    ${m.signal ? `<div class="mc-signal sig-${m.signal.level}">${SIG[m.signal.level]} <b>${SIG_KO[m.signal.level]}</b> — ${esc(m.signal.text)}</div>` : '<div class="mc-signal muted">⚪ 신호 없음 (데이터 부족)</div>'}
+    ${m.rule ? `<div class="mc-rule">기준: ${esc(m.rule)}</div>` : ''}
     <div class="mc-why">💡 ${esc(m.why)}</div>
     ${status}</div>`;
 }
@@ -1751,8 +1819,8 @@ async function openMacro() {
   const v = $('#macro-view');
   v.innerHTML = `<h1 style="margin-bottom:6px">🌡 시장 온도 <span class="muted" style="font-size:13px;font-weight:400">기관 투자자 관점 · 금리·유동성·신용·수급</span></h1>
     <div class="notice" style="margin:8px 0 12px">참고용 정보입니다. 매수·매도 추천이 아닙니다. 지표마다 발표 주기가 달라(일간·주간) 카드의 기준일을 함께 확인하세요.</div>
-    <div class="card temp-card"><h2>시장 온도 점수</h2><div class="muted">3단계에서 표시 — 지표별 신호를 종합한 점수 1개</div></div>
-    <div class="card"><div class="fav-head"><h2>💼 내 보유 종목 <span class="muted">즐겨찾기와 별도 · 수량·평단가는 홈 화면에서 입력 · 3단계에서 지표와 연결된 경고 표시</span></h2>
+    <div class="card temp-card" id="macro-temp"><div class="loading">시장 온도 계산 중…</div></div>
+    <div class="card"><div class="fav-head"><h2>💼 내 보유 종목 <span class="muted">즐겨찾기와 별도 · 수량·평단가는 홈 화면에서 입력 · 위 시장 온도 카드에 지표와 연결된 경고 표시</span></h2>
       <div class="fav-add search"><input id="hold-input" type="text" placeholder="＋ 보유 종목 추가 (예: TQQQ)" autocomplete="off" /><div id="hold-results" class="dropdown hidden"></div></div></div>
       <div id="hold-chips" class="hold-chips"></div><div id="hold-insiders"></div></div>
     <div id="macro-grid" class="macro-grid"><div class="loading">지표 불러오는 중…</div></div>`;
@@ -1761,6 +1829,8 @@ async function openMacro() {
   try {
     const d = await api('/api/macro');
     if (location.hash !== '#/macro') return;
+    homeState.macro = d; homeState.macroAt = Date.now();
+    $('#macro-temp').innerHTML = tempCardHtml(d, false);
     $('#macro-grid').innerHTML = (d.groups || [...new Set(d.indicators.map((m) => m.group))])
       .map((g) => { const l = d.indicators.filter((m) => m.group === g); return l.length ? `<h2 class="mg-title">${esc(g)}</h2>${l.map(macroCard).join('')}` : ''; }).join('')
       + (d.indicators.some((m) => m.value == null && /FRED|사본/.test(m.error || m.source)) ? '<div class="notice" style="grid-column:1/-1">FRED 지표가 비어 있습니다. FRED는 클라우드 서버 접속을 막아서 <b>GitHub이 하루 1회 대신 받아</b> 옵니다. 무료 FRED 키를 GitHub 저장소 <b>Settings → Secrets and variables → Actions</b> 에 <b>FRED_API_KEY</b> 로 등록하면 채워집니다. (내 PC에서는 .env 에 넣어도 됨)</div>' : '');
