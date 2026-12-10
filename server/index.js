@@ -1,4 +1,11 @@
 // MyStock 로컬 서버 — http://localhost:3000
+// .env 파일(키=값)이 있으면 환경변수로 읽음 (API 키는 코드에 쓰지 않음. .env 는 GitHub에 안 올라감)
+try {
+  for (const line of require('fs').readFileSync(require('path').join(__dirname, '..', '.env'), 'utf8').split(/\r?\n/)) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && m[2] && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+} catch {}
 const http = require('http');
 const crypto = require('crypto');
 const zlib = require('zlib');
@@ -13,6 +20,7 @@ const sec = require('./sources/sec');
 const finra = require('./sources/finra');
 const valuation = require('./valuation');
 const sentiment = require('./sentiment');
+const macro = require('./macro');
 const { get, cached } = require('./net');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -475,6 +483,7 @@ const routes = {
   '/api/short': async (q) => { const o = await shortFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.short(o); } catch {} } return o; },
   '/api/darkpool': async (q) => { const o = await darkpoolFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.darkpool(o); } catch {} } return o; },
   '/api/themes': () => themes.list(),
+  '/api/macro': () => macro.dashboard(),
   '/api/theme': (q) => themeDetail(q.get('id')),
 };
 

@@ -271,3 +271,22 @@ div.krw { margin-left: 0; line-height: 1.2; }
   .viz-tip { white-space: normal; max-width: 80vw; }
 }
 @media (max-width: 760px) { html, body { overflow-x: hidden; } .stock-head h1 { font-size: 17px; } }
+
+/* 🌡 시장 온도 */
+#nav-macro { font-weight: 700; }
+.macro-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.mcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.mc-head { display: flex; gap: 8px; align-items: center; }
+.mc-group { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
+.mc-row { display: flex; justify-content: space-between; align-items: flex-end; }
+.mc-val { font-size: 26px; font-weight: 800; }
+.mc-chg { font-size: 12px; text-align: right; color: var(--muted); }
+.mc-chg span { font-weight: 700; }
+.mc-why { font-size: 12px; line-height: 1.5; color: #c9cfdb; }
+.mc-src { font-size: 11px; color: var(--muted); }
+.mc-err { font-size: 12px; color: #f0d48a; background: #2a2414; border-radius: 6px; padding: 4px 8px; }
+.mc-signal { font-size: 11px; }
+.hold-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hold-chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; cursor: pointer; font-weight: 700; }
+.hold-chip .rm { color: var(--muted); margin-left: 4px; font-weight: 400; }
+@media (max-width: 760px) { .macro-grid { grid-template-columns: 1fr; } .mc-val { font-size: 22px; } }

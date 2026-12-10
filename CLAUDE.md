@@ -49,6 +49,15 @@ Claude는 이 프로젝트에서 작업할 때 이 문서를 먼저 읽는다. �
 - 즐겨찾기: 홈 화면 **맨 위** 카드 대시보드 (현재가·등락·1개월 스파크라인·적정주가 대비 상승여력). 검색 결과·카테고리 표·종목 헤더의 ☆로 추가. 저장은 localStorage `mystock.watchlist`
 - 카테고리 화면: 한국/미국 **각각** 수익률 겹쳐보기 차트 (시총 상위 7종목, 대표 종목 우선 + 흰 굵은 선 = 동일가중 카테고리 평균), 일/주/월봉, 칩 클릭으로 켜기/끄기
 
+### 5차: 🌡 시장 온도 (기관 투자자 관점 대시보드, 2026-12-10~, 단계별 진행)
+- 목표: 금리·유동성·신용·수급 지표로 위험선호/위험회피 판단. 사이드바 맨 위 `#/macro`
+- **1단계(완료)**: 장단기 금리차(FRED T10Y2Y), 하이일드 스프레드(FRED BAMLH0A0HYM2), VIX(Yahoo ^VIX) 카드 — 현재값·1주/1개월 변화·6개월 스파크라인·"왜 중요한지"·기준일/출처. 보유 종목 목록(즐겨찾기와 별도, localStorage `mystock.holdings`)
+- 2단계(예정): 10년물·2년물, 연준 총자산(WALCL), 역레포(RRP), TGA, 달러인덱스, CFTC COT, SEC Form 4 내부자 매수
+- 3단계(예정): 지표별 🟢안정/🟡주의/🔴위험 신호 + 기준값, 시장 온도 점수 1개, 보유 종목 연동 경고(예: VIX 상승 시 레버리지 ETF 주의)
+- 지표 정의(출처·설명·신호 기준)는 `server/macro.js` 의 INDICATORS 한곳에. FRED는 하루 1회, Yahoo는 1시간 캐시 → `data/macro.json`(gitignore). 실패 시 마지막 값 + "업데이트 실패" 표시, 1시간 뒤 재시도
+- API 키는 환경변수만: 내 PC는 `.env`(gitignore, 서버 시작 시 자동 로드), 클라우드는 Render Environment. 현재 필요한 키는 `FRED_API_KEY` 하나
+- 참고용 문구 필수(매수·매도 추천 아님). GEX(옵션 감마 노출)는 무료 소스가 없어 미구현 — 유료: SpotGamma, MenthorQ, Unusual Whales, ORATS, Cboe DataShop / 무료 지수 단위 추정치: SqueezeMetrics DIX.csv
+
 ## 구조
 ```
 server/
@@ -59,10 +68,14 @@ server/
   valuation.js          적정주가 계산식 (PER, S-RIM, DCF, 그레이엄, 컨센서스 가중평균)
   valuation.config.json 적정주가 파라미터 (화면에서 저장 가능)
   sentiment.js          옵션·공매도·다크풀 한 줄 종합 의견 규칙
+  macro.js              🌡 시장 온도 지표 정의·캐시 (/api/macro)
+  diag.js               /healthz/sources 데이터 사이트 연결 진단
   sources/yahoo.js      차트(분/일/주/월), 미국 시세(프리/애프터), 기업정보, 옵션, 재무
   sources/naver.js      한국 실시간 시세, NXT, 투자지표, 재무(FnGuide), 공시, 뉴스, 수급
   sources/sec.js        미국 공시(EDGAR), XBRL 재무 보강
   sources/finra.js      공매도 거래량(Reg SHO 일별), 다크풀(ATS 주간, 업체별)
+  sources/nasdaq.js     (Yahoo 차단 시) 옵션 체인, 공매도 잔고
+  sources/fred.js       FRED 경제 시계열 (키: FRED_API_KEY)
 public/                 index.html, style.css, app.js (바닐라 JS, 해시 라우팅 #/stock/NVDA/valuation)
 ```
 
@@ -79,6 +92,8 @@ public/                 index.html, style.css, app.js (바닐라 JS, 해시 라�
 | 옵션 | Yahoo → (차단 시) Nasdaq.com | 15분 지연, 미국만. Nasdaq 대체 시 IV 없음·가까운 만기 9개 |
 | 공매도 | FINRA Reg SHO + Yahoo 잔고 → (차단 시) Nasdaq 잔고 | 미국만. Nasdaq 대체 시 비율은 상장주식 기준. 한국은 KRX 로그인 필요로 미연동 |
 | 다크풀 | FINRA ATS 주간 | 2~4주 지연 공개. 한국은 제도 없음 |
+| 거시 지표(금리차·하이일드) | FRED API | 무료 키 필요(FRED_API_KEY). 일간, 하루 1회 갱신 |
+| VIX | Yahoo 차트 ^VIX | 1시간 캐시 |
 | SAVE(오선) | iOS 앱, 공개 API 없음 | 미연동. 앱 내부 API 무단 수집은 하지 않음 |
 
 ## 다음 단계 후보 (사용자 확인 필요)

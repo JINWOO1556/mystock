@@ -330,7 +330,8 @@ async function renderThemes() {
 
 // ---------- 화면 전환 ----------
 function show(view) {
-  for (const v of ['home-view', 'stock-view', 'theme-view']) $('#' + v).classList.toggle('hidden', v !== view);
+  for (const v of ['home-view', 'stock-view', 'theme-view', 'macro-view']) $('#' + v).classList.toggle('hidden', v !== view);
+  $('#nav-macro')?.classList.toggle('active', view === 'macro-view');
 }
 function clearTimers() {
   state.timers.forEach(clearInterval);
@@ -1457,6 +1458,7 @@ function init() {
 
   // 모바일: ☰ 로 사이드바(즐겨찾기·카테고리) 열고, 항목을 누르면 닫힘
   $('#menu-btn').onclick = () => document.body.classList.toggle('side-open');
+  $('#nav-macro').onclick = () => openMacro();
   $('.sidebar').addEventListener('click', (e) => { if (e.target.closest('li')) document.body.classList.remove('side-open'); });
   $('.layout').addEventListener('click', (e) => { if (document.body.classList.contains('side-open') && !e.target.closest('.sidebar')) document.body.classList.remove('side-open'); });
   tickClock();
@@ -1473,6 +1475,70 @@ function init() {
   window.addEventListener('hashchange', route);
 }
 
+// ---------- 🌡 시장 온도 (기관 투자자 관점 대시보드) ----------
+// 보유 종목: 즐겨찾기와 별도 목록 (3단계에서 지표와 연결된 경고에 사용)
+const HOLD_KEY = 'mystock.holdings';
+const holdings = () => JSON.parse(localStorage.getItem(HOLD_KEY) || '[]');
+const setHoldings = (l) => localStorage.setItem(HOLD_KEY, JSON.stringify(l));
+
+function macroCard(m) {
+  const d = m.digits ?? 2;
+  const fmtV = (v) => (v == null ? '-' : v.toFixed(d) + (m.unit === '%p' ? '%' : ''));
+  const fmtC = (v) => (v == null ? '-' : `${v > 0 ? '▲ +' : v < 0 ? '▼ ' : ''}${v.toFixed(d)}${m.unit}`);
+  const day = (t) => (t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  let status;
+  if (m.error && m.value == null) status = `<div class="mc-err">⚠ ${m.noKey ? 'FRED API 키가 아직 없습니다 — 키를 등록하면 자동으로 채워집니다' : '불러오기 실패: ' + esc(m.error)}</div>`;
+  else if (m.error) status = `<div class="mc-err">⚠ 업데이트 실패 (${day(m.failedAt)}) — 마지막 성공(${day(m.okAt)}) 값을 표시 중</div>`;
+  else status = `<div class="mc-src">기준일 ${esc(m.date || '-')} · 출처 ${esc(m.source)} · 갱신 ${day(m.okAt)}</div>`;
+  return `<div class="mcard">
+    <div class="mc-head"><span class="mc-group">${esc(m.group)}</span><b>${esc(m.name)}</b></div>
+    <div class="mc-row"><div class="mc-val">${fmtV(m.value)}</div>
+      <div class="mc-chg"><div>1주 <span class="${cls(m.change1w)}">${fmtC(m.change1w)}</span></div><div>1개월 <span class="${cls(m.change1m)}">${fmtC(m.change1m)}</span></div></div></div>
+    <div class="mc-spark">${m.spark?.length > 1 ? sparkSvg(m.spark) + '<div class="mc-src">최근 약 6개월</div>' : ''}</div>
+    <div class="mc-signal muted">신호(🟢🟡🔴)와 기준값은 3단계에서 표시</div>
+    <div class="mc-why">💡 ${esc(m.why)}</div>
+    ${status}</div>`;
+}
+
+function renderHoldings() {
+  const box = $('#hold-chips');
+  if (!box) return;
+  const l = holdings();
+  box.innerHTML = l.length
+    ? l.map((s) => `<span class="hold-chip" data-sym="${esc(s)}">${esc(s)} <span class="rm" data-rm="${esc(s)}" title="빼기">✕</span></span>`).join('')
+    : '<span class="muted">아직 없음 — 오른쪽 칸에서 종목을 검색해 추가하세요 (예: TQQQ)</span>';
+  $$('.hold-chip', box).forEach((c) => (c.onclick = (e) => {
+    if (e.target.dataset.rm) { setHoldings(holdings().filter((s) => s !== e.target.dataset.rm)); return renderHoldings(); }
+    openStock(c.dataset.sym);
+  }));
+}
+
+async function openMacro() {
+  clearTimers();
+  history.replaceState(null, '', '#/macro');
+  state.symbol = null;
+  show('macro-view');
+  $$('#themes li').forEach((li) => li.classList.remove('active'));
+  const v = $('#macro-view');
+  v.innerHTML = `<h1 style="margin-bottom:6px">🌡 시장 온도 <span class="muted" style="font-size:13px;font-weight:400">기관 투자자 관점 · 금리·유동성·신용·수급</span></h1>
+    <div class="notice" style="margin:8px 0 12px">참고용 정보입니다. 매수·매도 추천이 아닙니다. 지표마다 발표 주기가 달라(일간·주간) 카드의 기준일을 함께 확인하세요.</div>
+    <div class="card temp-card"><h2>시장 온도 점수</h2><div class="muted">3단계에서 표시 — 지표별 신호를 종합한 점수 1개</div></div>
+    <div class="card"><div class="fav-head"><h2>💼 내 보유 종목 <span class="muted">즐겨찾기와 별도 · 이 브라우저에 저장 · 3단계에서 지표와 연결된 경고 표시</span></h2>
+      <div class="fav-add search"><input id="hold-input" type="text" placeholder="＋ 보유 종목 추가 (예: TQQQ)" autocomplete="off" /><div id="hold-results" class="dropdown hidden"></div></div></div>
+      <div id="hold-chips" class="hold-chips"></div></div>
+    <div id="macro-grid" class="macro-grid"><div class="loading">지표 불러오는 중…</div></div>`;
+  renderHoldings();
+  bindSearch($('#hold-input'), $('#hold-results'), (s) => { if (!holdings().includes(s)) setHoldings([...holdings(), s]); renderHoldings(); });
+  try {
+    const d = await api('/api/macro');
+    if (location.hash !== '#/macro') return;
+    $('#macro-grid').innerHTML = d.indicators.map(macroCard).join('')
+      + (d.fredKey ? '' : '<div class="notice" style="grid-column:1/-1">FRED API 키가 설정되지 않았습니다. 무료 발급 후 PC는 <b>.env</b> 파일, 클라우드는 Render <b>Environment</b> 에 <b>FRED_API_KEY</b> 로 넣으면 금리차·하이일드 스프레드가 채워집니다.</div>');
+  } catch (e) {
+    $('#macro-grid').innerHTML = `<div class="notice">지표를 불러오지 못했습니다: ${esc(e.message)}</div>`;
+  }
+}
+
 // URL 해시 라우팅: #/stock/NVDA/valuation, #/theme/semi
 function route() {
   const [, kind, id, tab] = decodeURIComponent(location.hash).split('/');
@@ -1481,6 +1547,7 @@ function route() {
     if (id !== state.symbol) openStock(id);
     else if (tab && tab !== state.tab) openTab(tab);
   } else if (kind === 'theme' && id) openTheme(id);
+  else if (kind === 'macro') openMacro();
   else openHome();
 }
 init();

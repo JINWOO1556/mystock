@@ -12,6 +12,10 @@ const CHECKS = [
   ['sec', () => get('https://data.sec.gov/submissions/CIK0000320193.json', { headers: { 'User-Agent': SEC_UA } })],
   ['finra', () => get('https://cdn.finra.org/equity/regsho/daily/CNMSshvol20261208.txt', { as: 'text' })],
   ['nasdaq', () => get('https://api.nasdaq.com/api/quote/AAPL/short-interest?assetClass=stocks', { headers: { Accept: 'application/json', Origin: 'https://www.nasdaq.com', Referer: 'https://www.nasdaq.com/' } })],
+  ['fred', async () => {
+    try { await get('https://api.stlouisfed.org/fred/series?series_id=T10Y2Y&file_type=json' + (process.env.FRED_API_KEY ? '&api_key=' + process.env.FRED_API_KEY : '')); }
+    catch (e) { if (e.status === 400 && !process.env.FRED_API_KEY) return; throw new Error('HTTP ' + (e.status || e.name)); }
+  }],
   ['krx-kind', () => get('https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&marketType=stockMkt', { as: 'buffer' })],
 ];
 
@@ -27,7 +31,7 @@ async function sources() {
         out[name] = { ok: false, ms: Date.now() - t, error: String(e.status || e.cause?.code || e.name || 'error') + ' ' + String(e.message || '').replace(/https?:\/\/\S+/g, '').slice(0, 80) };
       }
     }));
-    return { at: new Date().toISOString(), region: process.env.RENDER_REGION || null, sources: out };
+    return { at: new Date().toISOString(), region: process.env.RENDER_REGION || null, fredKey: !!process.env.FRED_API_KEY, sources: out };
   });
 }
 
