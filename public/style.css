@@ -290,3 +290,10 @@ div.krw { margin-left: 0; line-height: 1.2; }
 .hold-chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; cursor: pointer; font-weight: 700; }
 .hold-chip .rm { color: var(--muted); margin-left: 4px; font-weight: 400; }
 @media (max-width: 760px) { .macro-grid { grid-template-columns: 1fr; } .mc-val { font-size: 22px; } }
+
+/* 시장 온도 2단계 */
+.mg-title { grid-column: 1 / -1; margin: 10px 0 0; font-size: 14px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.mc-unit { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.mc-extra { font-size: 12px; color: #c9cfdb; }
+.hi-title { margin: 14px 0 6px; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+#hold-insiders td .sub { font-size: 11px; color: var(--muted); }

@@ -1483,8 +1483,10 @@ const setHoldings = (l) => localStorage.setItem(HOLD_KEY, JSON.stringify(l));
 
 function macroCard(m) {
   const d = m.digits ?? 2;
-  const fmtV = (v) => (v == null ? '-' : v.toFixed(d) + (m.unit === '%p' ? '%' : ''));
-  const fmtC = (v) => (v == null ? '-' : `${v > 0 ? '▲ +' : v < 0 ? '▼ ' : ''}${v.toFixed(d)}${m.unit}`);
+  const num = (v) => (d === 0 ? Math.round(v).toLocaleString() : v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const sp = (u) => (u && !u.startsWith('%') ? ' ' + u : u || '');
+  const fmtV = (v) => (v == null ? '-' : (m.vunit === '계약' && v > 0 ? '+' : '') + num(v) + `<span class="mc-unit">${esc(sp(m.vunit))}</span>`);
+  const fmtC = (v) => (v == null ? '-' : `${v > 0 ? '▲ +' : v < 0 ? '▼ ' : ''}${num(v)}${sp(m.cunit)}`);
   const day = (t) => (t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   let status;
   if (m.error && m.value == null) status = `<div class="mc-err">⚠ ${m.noKey ? 'FRED API 키가 아직 없습니다 — 키를 등록하면 자동으로 채워집니다' : '불러오기 실패: ' + esc(m.error)}</div>`;
@@ -1494,7 +1496,8 @@ function macroCard(m) {
     <div class="mc-head"><span class="mc-group">${esc(m.group)}</span><b>${esc(m.name)}</b></div>
     <div class="mc-row"><div class="mc-val">${fmtV(m.value)}</div>
       <div class="mc-chg"><div>1주 <span class="${cls(m.change1w)}">${fmtC(m.change1w)}</span></div><div>1개월 <span class="${cls(m.change1m)}">${fmtC(m.change1m)}</span></div></div></div>
-    <div class="mc-spark">${m.spark?.length > 1 ? sparkSvg(m.spark) + '<div class="mc-src">최근 약 6개월</div>' : ''}</div>
+    ${m.extra ? `<div class="mc-extra">${esc(m.extra)}</div>` : ''}
+    <div class="mc-spark">${m.spark?.length > 1 ? sparkSvg(m.spark) + `<div class="mc-src">최근 약 6개월${m.weekly ? ' · 주간 데이터' : ''}</div>` : ''}</div>
     <div class="mc-signal muted">신호(🟢🟡🔴)와 기준값은 3단계에서 표시</div>
     <div class="mc-why">💡 ${esc(m.why)}</div>
     ${status}</div>`;
@@ -1511,6 +1514,35 @@ function renderHoldings() {
     if (e.target.dataset.rm) { setHoldings(holdings().filter((s) => s !== e.target.dataset.rm)); return renderHoldings(); }
     openStock(c.dataset.sym);
   }));
+  loadInsiders();
+}
+
+// 보유 종목 내부자 거래 (SEC Form 4, 최근 90일 장내 매수·매도)
+async function loadInsiders() {
+  const box = $('#hold-insiders');
+  if (!box) return;
+  const l = holdings();
+  if (!l.length) return (box.innerHTML = '');
+  box.innerHTML = '<div class="loading">내부자 거래(SEC Form 4) 불러오는 중…</div>';
+  try {
+    const rows = await api('/api/macro/insiders?symbols=' + encodeURIComponent(l.join(',')));
+    if (!$('#hold-insiders')) return;
+    const usd = (v) => (v ? '$' + fmtBig(v) : '-');
+    box.innerHTML = `<h3 class="hi-title">🏛 내부자 거래 <span class="muted">SEC Form 4 · 최근 90일 · 장내 매수(P)·매도(S)만 (스톡옵션 행사·증여 제외)</span></h3>
+      <div class="tbl-wrap"><table><thead><tr><th style="text-align:left">종목</th><th>내부자 매수</th><th>내부자 매도</th><th style="text-align:left">최근 매수</th></tr></thead><tbody>
+      ${rows.map((r) => {
+        if (r.none || r.error) return `<tr><td style="text-align:left"><b>${esc(r.symbol)}</b></td><td colspan="3" class="muted" style="text-align:left">${esc(r.none || '불러오기 실패: ' + r.error)}</td></tr>`;
+        const b = r.buys, s = r.sells;
+        const last = b.latest[0];
+        return `<tr><td style="text-align:left"><b>${esc(r.symbol)}</b></td>
+          <td class="${b.count ? 'up' : ''}">${b.count ? `<b>${b.count}건</b> · ${usd(b.value)}<div class="sub">${b.people}명</div>` : '없음'}</td>
+          <td>${s.count ? `${s.count}건 · ${usd(s.value)}<div class="sub">${s.people}명${s.planned ? ` · 사전계획 ${s.planned}건` : ''}</div>` : '없음'}</td>
+          <td style="text-align:left">${last ? `${esc(last.date)} ${esc(last.owner)}${last.title ? ` (${esc(last.title)})` : ''} · ${usd(last.value)}` : '<span class="muted">-</span>'}</td></tr>`;
+      }).join('')}</tbody></table></div>
+      <div class="mc-src">💡 내부자 매도는 세금·분산 목적이 많아 의미가 약하고, <b>사전계획(10b5-1)</b> 매도는 더 약함. 반대로 내부자가 자기 돈으로 사는 <b>장내 매수</b>는 드물어서 주목할 만한 신호.</div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="mc-err">내부자 거래 불러오기 실패: ${esc(e.message)}</div>`;
+  }
 }
 
 async function openMacro() {
@@ -1525,14 +1557,15 @@ async function openMacro() {
     <div class="card temp-card"><h2>시장 온도 점수</h2><div class="muted">3단계에서 표시 — 지표별 신호를 종합한 점수 1개</div></div>
     <div class="card"><div class="fav-head"><h2>💼 내 보유 종목 <span class="muted">즐겨찾기와 별도 · 이 브라우저에 저장 · 3단계에서 지표와 연결된 경고 표시</span></h2>
       <div class="fav-add search"><input id="hold-input" type="text" placeholder="＋ 보유 종목 추가 (예: TQQQ)" autocomplete="off" /><div id="hold-results" class="dropdown hidden"></div></div></div>
-      <div id="hold-chips" class="hold-chips"></div></div>
+      <div id="hold-chips" class="hold-chips"></div><div id="hold-insiders"></div></div>
     <div id="macro-grid" class="macro-grid"><div class="loading">지표 불러오는 중…</div></div>`;
   renderHoldings();
   bindSearch($('#hold-input'), $('#hold-results'), (s) => { if (!holdings().includes(s)) setHoldings([...holdings(), s]); renderHoldings(); });
   try {
     const d = await api('/api/macro');
     if (location.hash !== '#/macro') return;
-    $('#macro-grid').innerHTML = d.indicators.map(macroCard).join('')
+    $('#macro-grid').innerHTML = (d.groups || [...new Set(d.indicators.map((m) => m.group))])
+      .map((g) => { const l = d.indicators.filter((m) => m.group === g); return l.length ? `<h2 class="mg-title">${esc(g)}</h2>${l.map(macroCard).join('')}` : ''; }).join('')
       + (d.indicators.some((m) => m.value == null && /FRED|사본/.test(m.error || m.source)) ? '<div class="notice" style="grid-column:1/-1">FRED 지표가 비어 있습니다. FRED는 클라우드 서버 접속을 막아서 <b>GitHub이 하루 1회 대신 받아</b> 옵니다. 무료 FRED 키를 GitHub 저장소 <b>Settings → Secrets and variables → Actions</b> 에 <b>FRED_API_KEY</b> 로 등록하면 채워집니다. (내 PC에서는 .env 에 넣어도 됨)</div>' : '');
   } catch (e) {
     $('#macro-grid').innerHTML = `<div class="notice">지표를 불러오지 못했습니다: ${esc(e.message)}</div>`;

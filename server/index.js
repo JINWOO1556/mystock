@@ -484,6 +484,7 @@ const routes = {
   '/api/darkpool': async (q) => { const o = await darkpoolFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.darkpool(o); } catch {} } return o; },
   '/api/themes': () => themes.list(),
   '/api/macro': () => macro.dashboard(),
+  '/api/macro/insiders': (q) => macro.insiders((q.get('symbols') || '').split(',').map((s) => s.trim()).filter(Boolean)),
   '/api/theme': (q) => themeDetail(q.get('id')),
 };
 

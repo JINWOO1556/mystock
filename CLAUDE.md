@@ -52,7 +52,7 @@ Claude는 이 프로젝트에서 작업할 때 이 문서를 먼저 읽는다. �
 ### 5차: 🌡 시장 온도 (기관 투자자 관점 대시보드, 2026-12-10~, 단계별 진행)
 - 목표: 금리·유동성·신용·수급 지표로 위험선호/위험회피 판단. 사이드바 맨 위 `#/macro`
 - **1단계(완료)**: 장단기 금리차(FRED T10Y2Y), 하이일드 스프레드(FRED BAMLH0A0HYM2), VIX(Yahoo ^VIX) 카드 — 현재값·1주/1개월 변화·6개월 스파크라인·"왜 중요한지"·기준일/출처. 보유 종목 목록(즐겨찾기와 별도, localStorage `mystock.holdings`)
-- 2단계(예정): 10년물·2년물, 연준 총자산(WALCL), 역레포(RRP), TGA, 달러인덱스, CFTC COT, SEC Form 4 내부자 매수
+- **2단계(완료)**: 미 10년물·2년물(재무부), 연준 총자산 WALCL·역레포 RRPONTSYD·TGA WTREGEN(FRED→GitHub 사본, 조/억 달러로 환산), 달러인덱스(Yahoo DX-Y.NYB), CFTC COT TFF(S&P500·나스닥100 E-mini 헤지펀드 순포지션 + 자산운용사 순포지션), 보유 종목 내부자 거래(SEC Form 4 최근 90일 장내 매수 P·매도 S, 10b5-1 사전계획 표시). 카드는 금리/신용/유동성/변동성·달러/수급 그룹별. 내부자 매수는 시장 전체 집계가 하루 수천 건 서류라 보유 종목 단위로만
 - 3단계(예정): 지표별 🟢안정/🟡주의/🔴위험 신호 + 기준값, 시장 온도 점수 1개, 보유 종목 연동 경고(예: VIX 상승 시 레버리지 ETF 주의)
 - 지표 정의(출처·설명·신호 기준)는 `server/macro.js` 의 INDICATORS 한곳에. FRED는 하루 1회, Yahoo는 1시간 캐시 → `data/macro.json`(gitignore). 실패 시 마지막 값 + "업데이트 실패" 표시, 1시간 뒤 재시도
 - API 키는 환경변수만: 내 PC는 `.env`(gitignore, 서버 시작 시 자동 로드), GitHub Actions 는 저장소 Secrets. 현재 필요한 키는 `FRED_API_KEY` 하나 (Render 에 넣어도 FRED 접속이 막혀 소용없음)
@@ -75,7 +75,10 @@ server/
   sources/sec.js        미국 공시(EDGAR), XBRL 재무 보강
   sources/finra.js      공매도 거래량(Reg SHO 일별), 다크풀(ATS 주간, 업체별)
   sources/nasdaq.js     (Yahoo 차단 시) 옵션 체인, 공매도 잔고
-  sources/fred.js       FRED 경제 시계열 (키: FRED_API_KEY)
+  sources/fred.js       FRED 경제 시계열 (키: FRED_API_KEY) + GitHub 사본(mirrorSeries)
+  sources/treasury.js   미 재무부 국채 수익률 곡선
+  sources/cftc.js       CFTC COT 금융선물 포지션
+scripts/fetch-fred.js   GitHub Actions(fred.yml)가 매일 FRED → data 브랜치 fred.json
 public/                 index.html, style.css, app.js (바닐라 JS, 해시 라우팅 #/stock/NVDA/valuation)
 ```
 
@@ -94,7 +97,9 @@ public/                 index.html, style.css, app.js (바닐라 JS, 해시 라�
 | 다크풀 | FINRA ATS 주간 | 2~4주 지연 공개. 한국은 제도 없음 |
 | 거시 지표(하이일드·연준 등) | FRED API | 무료 키 필요(FRED_API_KEY). **Render 클라우드에서는 접속 차단(타임아웃, IPv4도 동일)** → GitHub Actions(`.github/workflows/fred.yml`, 매일 12:30 UTC)가 `scripts/fetch-fred.js` 로 받아 `data` 브랜치 `fred.json` 에 저장 → 앱은 FRED 직접 실패 시 raw.githubusercontent 사본 읽음(1시간 캐시). 키는 GitHub 저장소 Secrets 의 `FRED_API_KEY` (내 PC는 `.env` 로 직접 접속) |
 | 국채 금리·10Y−2Y | 미 재무부 일간 수익률 곡선 CSV | 키 불필요, 클라우드 OK. FRED 실패 시 금리차 대체 (sources/treasury.js) |
-| VIX | Yahoo 차트 ^VIX | 1시간 캐시 |
+| VIX·달러인덱스 | Yahoo 차트 ^VIX, DX-Y.NYB | 1시간 캐시 |
+| COT | CFTC 공개 API (TFF, gpe5-46if) | 키 불필요. 화요일 기준 → 금요일 공개 (sources/cftc.js) |
+| 내부자 거래 | SEC EDGAR Form 4 XML | 보유 종목만, 최근 90일, 6시간 캐시 (sources/sec.js insiders) |
 | SAVE(오선) | iOS 앱, 공개 API 없음 | 미연동. 앱 내부 API 무단 수집은 하지 않음 |
 
 ## 다음 단계 후보 (사용자 확인 필요)

@@ -79,4 +79,61 @@ async function facts(ticker) {
   });
 }
 
-module.exports = { filings, facts };
+// ----- 내부자 거래 (Form 4) — 최근 days 일, 장내 매수(P)·매도(S)만 집계 -----
+// 코드: P=장내 매수, S=장내 매도 (스톡옵션 행사·증여·보상 지급 등은 제외 → 실제 돈을 넣은 매수가 핵심 신호)
+const tag = (xml, name) => {
+  // <name><value>123</value><footnoteId .../></name> 처럼 각주가 붙어도 값만 꺼냄
+  const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml);
+  if (!m) return null;
+  const v = /<value>\s*([^<]*?)\s*<\/value>/.exec(m[1]);
+  return (v ? v[1] : m[1].replace(/<[^>]+>/g, '')).trim();
+};
+
+async function form4(cik, acc, doc) {
+  // primaryDocument 가 'xslF345X06/xxx.xml'(HTML 변환본) 이면 원본 XML 경로로
+  const file = doc.replace(/^xsl[^/]+\//, '');
+  return cached(`sec:f4:${acc}`, 7 * 86400, async () => {
+    const xml = await get(`https://www.sec.gov/Archives/edgar/data/${cik}/${acc.replace(/-/g, '')}/${file}`, { headers: H, as: 'text', timeout: 20000 });
+    const owner = tag(xml, 'rptOwnerName') || '';
+    const title = tag(xml, 'officerTitle') || (tag(xml, 'isDirector') === '1' || tag(xml, 'isDirector') === 'true' ? '이사' : tag(xml, 'isTenPercentOwner') === '1' ? '10% 주주' : '');
+    const plan = /<aff10b5One>\s*(1|true)\s*<\/aff10b5One>/.test(xml); // 사전 계획(10b5-1) 거래 여부
+    const tx = [];
+    for (const m of xml.matchAll(/<nonDerivativeTransaction>([\s\S]*?)<\/nonDerivativeTransaction>/g)) {
+      const t = m[1];
+      const code = tag(t, 'transactionCode');
+      if (code !== 'P' && code !== 'S') continue;
+      const shares = +tag(t, 'transactionShares') || 0;
+      const price = +tag(t, 'transactionPricePerShare') || 0;
+      tx.push({ code, date: tag(t, 'transactionDate'), shares, price, value: shares * price });
+    }
+    return { owner, title, plan, tx };
+  });
+}
+
+async function insiders(ticker, days = 90) {
+  const map = await cikMap();
+  const cik = map[ticker.toUpperCase().replace('-', '.')] || map[ticker.toUpperCase()];
+  if (!cik) return { symbol: ticker, none: 'SEC 등록 기업이 아님 (ETF·외국/한국 종목은 Form 4 없음)' };
+  return cached(`sec:ins:${cik}:${days}`, 6 * 3600, async () => {
+    const j = await get(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, '0')}.json`, { headers: H });
+    const r = j.filings.recent;
+    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const idx = [];
+    for (let i = 0; i < r.form.length && idx.length < 40; i++) if (r.form[i] === '4' && r.filingDate[i] >= since) idx.push(i);
+    const docs = [];
+    for (let k = 0; k < idx.length; k += 4) { // SEC 요청 제한(초당 10회) 고려해 4개씩
+      const part = await Promise.all(idx.slice(k, k + 4).map((i) => form4(cik, r.accessionNumber[i], r.primaryDocument[i]).catch(() => null)));
+      docs.push(...part);
+    }
+    const buys = [], sells = [];
+    for (const d of docs.filter(Boolean)) for (const t of d.tx) (t.code === 'P' ? buys : sells).push({ ...t, owner: d.owner, title: d.title, plan: d.plan });
+    const sum = (a) => a.reduce((s, t) => s + t.value, 0);
+    return {
+      symbol: ticker, days, filings: idx.length, more: idx.length >= 40,
+      buys: { count: buys.length, value: sum(buys), people: [...new Set(buys.map((b) => b.owner))].length, latest: buys.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 3) },
+      sells: { count: sells.length, value: sum(sells), people: [...new Set(sells.map((b) => b.owner))].length, planned: sells.filter((s) => s.plan).length },
+    };
+  });
+}
+
+module.exports = { filings, facts, insiders };
