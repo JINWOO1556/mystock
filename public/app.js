@@ -584,7 +584,10 @@ function tempCardHtml(d, compact) {
   if (!d) return '<div class="loading">시장 온도 불러오는 중…</div>';
   const sc = d.score || {};
   const warns = holdingWarnings(d);
-  const chips = d.indicators.map((m) => `<a class="sig-chip sig-${m.signal?.level || 'none'}" href="#/macro" data-tip="${esc(m.name + ' — ' + (m.signal ? SIG_KO[m.signal.level] + ': ' + m.signal.text : '신호 없음') + (m.rule ? ' | 기준: ' + m.rule : ''))}">${m.signal ? SIG[m.signal.level] : '⚪'} <span>${esc(MACRO_SHORT[m.id] || m.name)}</span> <b>${esc(macroValueShort(m))}</b></a>`).join('');
+  // 지표별 한 줄: 신호 · 이름 · 값 · 판단 → 의미 (폰에서도 보이게 전부 글자로)
+  const chips = d.indicators.map((m) => `<a class="sig-row sig-${m.signal?.level || 'none'}" href="#/macro" data-tip="${esc(m.rule ? '기준: ' + m.rule : '')}">
+    <div class="sr-head">${m.signal ? SIG[m.signal.level] : '⚪'} <span class="sr-name">${esc(MACRO_SHORT[m.id] || m.name)}</span> <b>${esc(macroValueShort(m))}</b>${m.signal ? ` <span class="sr-judge">${esc(m.signal.text)}</span>` : ''}</div>
+    <div class="sr-mean">${m.signal?.mean ? '→ ' + esc(m.signal.mean) : m.signal ? '' : '데이터 부족으로 신호 없음'}</div></a>`).join('');
   const warnHtml = !holdSyms().length ? '<div class="muted tw-none">보유 종목을 추가하면 지표와 연결된 경고가 여기에 표시됩니다</div>'
     : warns.length ? warns.map((w) => `<div class="tw tw-${w.level}">${SIG[w.level]} <span>${esc(w.text)}</span> <span class="tw-syms">${w.syms.map((s) => `<a href="#/stock/${encodeURIComponent(s)}">${esc(shortCode(s))}</a>`).join('')}</span></div>`).join('')
     : '<div class="tw tw-green">🟢 <span>지금 신호 기준으로 보유 종목에 해당하는 경고가 없습니다</span></div>';
@@ -594,10 +597,11 @@ function tempCardHtml(d, compact) {
       <div class="ts-val">${sc.value ?? '-'}<small>/100</small></div>
       <div class="ts-gauge"><i style="left:${sc.value ?? 50}%"></i></div>
       <div class="ts-text">${sc.level ? SIG[sc.level] : ''} ${esc(sc.label || '')}</div>
+      ${sc.comment ? `<div class="ts-comment">${esc(sc.comment)}</div>` : ''}
       <div class="ts-count muted">🟢 ${sc.counts?.green ?? 0} · 🟡 ${sc.counts?.yellow ?? 0} · 🔴 ${sc.counts?.red ?? 0} (${sc.used}/${sc.total}개 지표)</div>
     </div>
     <div class="temp-right">
-      <div class="sig-chips">${chips}</div>
+      <div class="sig-list">${chips}</div>
       <div class="temp-warn"><div class="tw-title">💼 보유 종목 경고</div>${warnHtml}</div>
     </div></div>
     <div class="mc-src temp-foot">참고용 정보이며 매수·매도 추천이 아닙니다 · ${compact ? '<a href="#/macro">지표별 자세히 보기 →</a> · ' : ''}점수 기준: ${esc(sc.rule || '')}</div>`;
@@ -1763,6 +1767,7 @@ function macroCard(m) {
     ${m.extra ? `<div class="mc-extra">${esc(m.extra)}</div>` : ''}
     <div class="mc-spark">${m.spark?.length > 1 ? sparkSvg(m.spark) + `<div class="mc-src">최근 약 6개월${m.weekly ? ' · 주간 데이터' : ''}</div>` : ''}</div>
     ${m.signal ? `<div class="mc-signal sig-${m.signal.level}">${SIG[m.signal.level]} <b>${SIG_KO[m.signal.level]}</b> — ${esc(m.signal.text)}</div>` : '<div class="mc-signal muted">⚪ 신호 없음 (데이터 부족)</div>'}
+    ${m.signal?.mean ? `<div class="mc-mean">→ ${esc(m.signal.mean)}</div>` : ''}
     ${m.rule ? `<div class="mc-rule">기준: ${esc(m.rule)}</div>` : ''}
     <div class="mc-why">💡 ${esc(m.why)}</div>
     ${status}</div>`;

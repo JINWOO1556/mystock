@@ -44,21 +44,21 @@ const GROUPS = ['금리', '신용', '유동성', '변동성·달러', '수급'];
 const INDICATORS = [
   // ----- 금리 -----
   {
-    id: 't10y2y', weight: 1, rule: '🔴 0 미만(역전) · 🟡 역전 해소 후 1년 이내 또는 0.5%p 미만 · 🟢 그 외',
+    id: 't10y2y', mean: {"green":"경기 확장 기대가 정상적으로 반영된 상태","yellow":"경기 둔화 우려가 남아 있음 — 침체 신호를 지켜볼 구간","red":"채권시장이 경기침체를 예상하고 있음"}, weight: 1, rule: '🔴 0 미만(역전) · 🟡 역전 해소 후 1년 이내 또는 0.5%p 미만 · 🟢 그 외',
     signal: (v, c) => (v < 0 ? R('금리 역전 중 — 경기침체 선행 신호') : minSince(c.pts, 365) < 0 ? Y('역전이 풀린 지 1년 이내 — 과거 침체가 자주 온 구간') : v < 0.5 ? Y('금리차가 좁음 (평탄)') : G('정상 (우상향 금리 곡선)')),
      name: '장단기 금리차 (10년−2년)', vunit: '%p', cunit: '%p', digits: 2, group: '금리', ttl: DAY,
     fetch: withFallback(() => fred.series('T10Y2Y'), 'FRED T10Y2Y', () => treasury.series('10 Yr', '2 Yr'), '미 재무부 국채금리(10Y−2Y)'),
     why: '마이너스(역전)는 경기침체 선행 신호로 쓰여 왔고, 역전이 풀리며 다시 플러스로 가는 시점에 실제 침체가 온 경우가 많음',
   },
   {
-    id: 'us10y', weight: 1, rule: '🔴 4.75% 초과 또는 1개월 +0.4%p 이상 급등 · 🟡 4.0~4.75% · 🟢 4.0% 미만',
+    id: 'us10y', mean: {"green":"할인율 부담이 작아 성장주에 우호적","yellow":"고PER 성장주 밸류에이션에 다소 부담","red":"높은 금리가 주가 상승을 누르는 구간 — 성장주·레버리지에 역풍"}, weight: 1, rule: '🔴 4.75% 초과 또는 1개월 +0.4%p 이상 급등 · 🟡 4.0~4.75% · 🟢 4.0% 미만',
     signal: (v, c) => (c.c1m >= 0.4 ? R('1개월 새 급등 — 성장주 밸류에이션 부담') : v > 4.75 ? R('높은 금리 — 주식 할인율 부담 큼') : v >= 4 ? Y('다소 높은 금리') : G('부담 크지 않은 금리')),
      name: '미 10년물 국채금리', vunit: '%', cunit: '%p', digits: 2, group: '금리', ttl: DAY,
     fetch: withFallback(() => treasury.series('10 Yr'), '미 재무부 국채금리', () => fred.mirrorSeries('DGS10'), 'FRED DGS10 · GitHub 사본'),
     why: '주식 할인율의 기준. 오르면 미래 이익의 현재가치가 줄어 성장주·기술주 밸류에이션에 부담',
   },
   {
-    id: 'us2y', weight: 0.5, rule: '🔴 1개월 ±0.5%p 이상 급변 · 🟡 ±0.3%p 이상 · 🟢 그 외 (수준보다 속도로 판단)',
+    id: 'us2y', mean: {"green":"연준 금리 기대가 안정적 — 정책 불확실성 낮음","yellow":"금리 기대가 빠르게 바뀌는 중 — 연준 발언·지표 주시","red":"시장이 급격한 정책 변화(또는 경기 급변)를 반영 중"}, weight: 0.5, rule: '🔴 1개월 ±0.5%p 이상 급변 · 🟡 ±0.3%p 이상 · 🟢 그 외 (수준보다 속도로 판단)',
     signal: (v, c) => (c.c1m == null ? null : Math.abs(c.c1m) >= 0.5 ? R(c.c1m < 0 ? '급락 — 경기 급랭·긴급 인하 기대' : '급등 — 긴축 우려') : Math.abs(c.c1m) >= 0.3 ? Y(c.c1m < 0 ? '빠르게 하락 중' : '빠르게 상승 중') : G('안정적 흐름')),
      name: '미 2년물 국채금리', vunit: '%', cunit: '%p', digits: 2, group: '금리', ttl: DAY,
     fetch: withFallback(() => treasury.series('2 Yr'), '미 재무부 국채금리', () => fred.mirrorSeries('DGS2'), 'FRED DGS2 · GitHub 사본'),
@@ -66,7 +66,7 @@ const INDICATORS = [
   },
   // ----- 신용 -----
   {
-    id: 'hy', weight: 2, rule: '🔴 5%p 초과 또는 1개월 +1%p 이상 확대 · 🟡 3.5~5%p · 🟢 3.5%p 미만',
+    id: 'hy', mean: {"green":"기업 자금 조달이 원활 — 시장이 위험을 감수하는 분위기","yellow":"신용시장은 평범 — 특별한 경고는 아님","red":"위험한 회사에 돈 빌려주기를 꺼림 — 하락장 전조인 경우가 많음"}, weight: 2, rule: '🔴 5%p 초과 또는 1개월 +1%p 이상 확대 · 🟡 3.5~5%p · 🟢 3.5%p 미만',
     signal: (v, c) => (v > 5 || c.c1m >= 1 ? R('신용 스프레드 확대 — 위험회피') : v >= 3.5 ? Y('신용 스프레드 보통') : G('신용시장 안정 (돈 빌리기 쉬움)')),
      name: '하이일드 스프레드', vunit: '%p', cunit: '%p', digits: 2, group: '신용', ttl: DAY,
     fetch: fredOrMirror('BAMLH0A0HYM2'),
@@ -74,21 +74,21 @@ const INDICATORS = [
   },
   // ----- 유동성 (단위 변환: WALCL·WTREGEN 백만 달러 → 조 달러, RRP 십억 달러 → 억 달러) -----
   {
-    id: 'walcl', weight: 1, rule: '🔴 1개월 −1.5% 이상 감소 · 🟡 감소(QT) · 🟢 증가',
+    id: 'walcl', mean: {"green":"연준이 돈을 유지·확대 — 주식에 우호적인 유동성","yellow":"연준이 천천히 돈을 거둬들이는 중(QT) — 완만한 역풍","red":"유동성이 빠르게 줄어듦 — 위험자산에 역풍"}, weight: 1, rule: '🔴 1개월 −1.5% 이상 감소 · 🟡 감소(QT) · 🟢 증가',
     signal: (v, c) => (c.v1m == null ? null : (() => { const ch = v / c.v1m - 1; return ch <= -0.015 ? R('빠른 축소 — 유동성 회수') : ch < 0 ? Y('완만한 축소(QT) 진행') : G('유지·확대 — 유동성 우호'); })()),
      name: '연준 총자산', vunit: '조 달러', cunit: '조 달러', digits: 2, group: '유동성', ttl: DAY, weekly: true,
     fetch: scale(fredOrMirror('WALCL'), 1e-6),
     why: '연준이 푼 돈의 총량. 늘면(QE) 시장에 유동성 공급, 줄면(QT) 유동성 회수 → 위험자산에 역풍',
   },
   {
-    id: 'rrp', weight: 0.5, rule: '🟡 2,000억 달러 미만(완충 자금 부족) · 🟢 그 이상 (역레포 자체로 🔴는 주지 않음)',
+    id: 'rrp', mean: {"green":"대기 자금이 많아 유동성 충격을 흡수할 여유 있음","yellow":"대기 자금이 거의 없음 — 유동성 충격을 흡수할 여유가 적음"}, weight: 0.5, rule: '🟡 2,000억 달러 미만(완충 자금 부족) · 🟢 그 이상 (역레포 자체로 🔴는 주지 않음)',
     signal: (v) => (v < 2000 ? Y('완충 자금이 거의 소진 — 추가 유동성 공급원이 약함') : G('여유 자금 충분')),
      name: '역레포 (RRP) 잔고', vunit: '억 달러', cunit: '억 달러', digits: 1, group: '유동성', ttl: DAY,
     fetch: scale(fredOrMirror('RRPONTSYD'), 10),
     why: '금융기관이 연준에 맡겨 둔 여유 자금. 줄어들면 그 돈이 시장으로 나왔다는 뜻(유동성 +), 바닥나면 완충 장치가 사라짐',
   },
   {
-    id: 'tga', weight: 0.5, rule: '🔴 1개월 +0.25조 달러 이상 증가 · 🟡 +0.1조 이상 · 🟢 그 외',
+    id: 'tga', mean: {"green":"정부 현금이 시중 돈을 빨아들이지 않는 상태","yellow":"정부가 현금을 쌓는 중 — 시중 유동성 약간 감소","red":"정부가 빠르게 현금을 쌓아 시중 돈이 줄어드는 중"}, weight: 0.5, rule: '🔴 1개월 +0.25조 달러 이상 증가 · 🟡 +0.1조 이상 · 🟢 그 외',
     signal: (v, c) => (c.c1m == null ? null : c.c1m >= 0.25 ? R('재무부가 빠르게 현금 축적 — 시중 유동성 흡수') : c.c1m >= 0.1 ? Y('재무부 현금 증가 중') : G('유동성 흡수 압력 낮음')),
      name: 'TGA (재무부 현금 잔고)', vunit: '조 달러', cunit: '조 달러', digits: 2, group: '유동성', ttl: DAY, weekly: true,
     fetch: scale(fredOrMirror('WTREGEN'), 1e-6),
@@ -96,14 +96,14 @@ const INDICATORS = [
   },
   // ----- 변동성·달러 -----
   {
-    id: 'vix', weight: 2, rule: '🔴 30 초과 · 🟡 20~30 · 🟢 20 미만',
+    id: 'vix', mean: {"green":"시장이 차분함 — 주식에 우호적인 환경","yellow":"흔들림이 커짐 — 하루 등락폭이 커질 수 있음","red":"공포 국면 — 급락 위험 (역사적으로는 바닥 근처인 경우도 많음)"}, weight: 2, rule: '🔴 30 초과 · 🟡 20~30 · 🟢 20 미만',
     signal: (v) => (v > 30 ? R('공포 구간 — 변동성 매우 큼') : v >= 20 ? Y('불안 — 평소보다 변동성 큼') : G('안정')),
      name: 'VIX (변동성 지수)', vunit: '', cunit: '', digits: 2, group: '변동성·달러', ttl: 3600000, // 무료·무제한이라 1시간마다
     source: 'Yahoo ^VIX', fetch: yahooSeries('^VIX'),
     why: 'S&P500 옵션으로 본 향후 30일 예상 변동폭. 높을수록 시장이 불안 → 레버리지 상품에 특히 불리',
   },
   {
-    id: 'dxy', weight: 1, rule: '🔴 1개월 +3% 이상 급등 · 🟡 +1.5% 이상 또는 108 초과 · 🟢 그 외',
+    id: 'dxy', mean: {"green":"달러 안정 — 글로벌 자금 흐름 무난","yellow":"달러 강세 — 한국 등 신흥국 주식·원화에 부담","red":"달러 급등 — 외국인 자금 유출·원화 약세 압력, 위험자산에 역풍"}, weight: 1, rule: '🔴 1개월 +3% 이상 급등 · 🟡 +1.5% 이상 또는 108 초과 · 🟢 그 외',
     signal: (v, c) => (c.v1m == null ? null : (() => { const ch = v / c.v1m - 1; return ch >= 0.03 ? R('달러 급등 — 글로벌 유동성 긴축, 신흥국 부담') : ch >= 0.015 || v > 108 ? Y('강달러 흐름') : G('달러 안정'); })()),
      name: '달러인덱스 (DXY)', vunit: '', cunit: '', digits: 2, group: '변동성·달러', ttl: 3600000,
     source: 'Yahoo DX-Y.NYB', fetch: yahooSeries('DX-Y.NYB'),
@@ -111,7 +111,7 @@ const INDICATORS = [
   },
   // ----- 수급 (CFTC COT, 주간) -----
   ...Object.entries(cftc.CONTRACTS).map(([k, c]) => ({
-    id: `cot_${k.toLowerCase()}`, weight: 0.5, rule: '🟡 최근 1년 중 상·하위 10% (쏠림 극단) · 🟢 그 외 (🔴는 주지 않음 — 극단 쏠림은 되돌림 위험이지 방향 신호가 아님)',
+    id: `cot_${k.toLowerCase()}`, mean: { green: '선물 포지션 쏠림이 크지 않음 — 특별한 신호 아님', yellow: '한쪽으로 크게 쏠림 — 반대 방향으로 급하게 되돌릴 가능성' }, weight: 0.5, rule: '🟡 최근 1년 중 상·하위 10% (쏠림 극단) · 🟢 그 외 (🔴는 주지 않음 — 극단 쏠림은 되돌림 위험이지 방향 신호가 아님)',
     signal: (v, c) => { const q = pctRank(c.pts, 52, v); return q == null ? null : q >= 0.9 ? Y('1년 중 매수 쪽으로 가장 치우친 수준 — 청산(하락) 되돌림 위험') : q <= 0.1 ? Y('1년 중 매도 쪽으로 가장 치우친 수준 — 숏커버(급등) 가능성') : G('쏠림 크지 않음'); }, name: `${c.name} 선물 · 헤지펀드 순포지션`, vunit: '계약', cunit: '계약', digits: 0, group: '수급', ttl: DAY, weekly: true,
     source: `CFTC COT (금융선물 TFF)`, fetch: () => cftc.positions(k).then((rows) => rows.map((r) => ({ date: r.date, value: r.lev, am: r.am, oi: r.oi }))),
     extra: (p) => `자산운용사 순포지션 ${p.am > 0 ? '+' : ''}${Math.round(p.am).toLocaleString()}계약 · 미결제약정 ${Math.round(p.oi).toLocaleString()}`,
@@ -180,7 +180,7 @@ async function dashboard() {
         change1m: last && m != null ? last.value - m : null,
         spark: pts.filter((p) => p.date >= since).map((p) => p.value), // 최근 약 6개월
         okAt: s.okAt || null, error: s.error || null, failedAt: s.failedAt || null, noKey: !!s.noKey,
-        signal: last && ind.signal ? (() => { try { return ind.signal(last.value, { pts, c1w: w != null ? last.value - w : null, c1m: m != null ? last.value - m : null, v1m: m }); } catch { return null; } })() : null,
+        signal: last && ind.signal ? (() => { try { const g = ind.signal(last.value, { pts, c1w: w != null ? last.value - w : null, c1m: m != null ? last.value - m : null, v1m: m }); return g ? { ...g, mean: ind.mean?.[g.level] || null } : null; } catch { return null; } })() : null,
         rule: ind.rule || null, weight: ind.weight || 1,
       };
     }),
@@ -194,6 +194,8 @@ async function dashboard() {
     level: val == null ? null : val >= 70 ? 'green' : val >= 40 ? 'yellow' : 'red',
     label: val == null ? '계산 불가' : val >= 70 ? '안정 — 위험자산에 우호적인 환경' : val >= 40 ? '주의 — 일부 지표에 경고' : '위험 — 위험회피 신호가 많음',
     counts: { green: used.filter((m) => m.signal.level === 'green').length, yellow: used.filter((m) => m.signal.level === 'yellow').length, red: used.filter((m) => m.signal.level === 'red').length },
+    comment: val == null ? '' : (val >= 70 ? '대부분 지표가 안정 — 주식 등 위험자산에 우호적인 환경' : val >= 40 ? '안정과 경고가 섞여 있음 — 방향 베팅보다 위험 관리(비중·레버리지)에 신경 쓸 구간' : '경고 지표가 많음 — 레버리지·고위험 비중을 줄이고 방어적으로 볼 구간')
+      + (used.some((m) => m.signal.level === 'red') ? ` · 부담 요인: ${used.filter((m) => m.signal.level === 'red').map((m) => m.name.replace(/ \(.*\)| · .*/g, '')).join(', ')}` : ''),
     rule: '🟢=100 · 🟡=50 · 🔴=0 을 지표별 비중(VIX·하이일드 2, 금리차·10년물·연준 총자산·달러 1, 나머지 0.5)으로 가중평균. 70 이상 안정 · 40~70 주의 · 40 미만 위험',
   };
   return out;

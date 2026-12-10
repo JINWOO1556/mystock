@@ -55,7 +55,8 @@ Claude는 이 프로젝트에서 작업할 때 이 문서를 먼저 읽는다. �
 - **2단계(완료)**: 미 10년물·2년물(재무부), 연준 총자산 WALCL·역레포 RRPONTSYD·TGA WTREGEN(FRED→GitHub 사본, 조/억 달러로 환산), 달러인덱스(Yahoo DX-Y.NYB), CFTC COT TFF(S&P500·나스닥100 E-mini 헤지펀드 순포지션 + 자산운용사 순포지션), 보유 종목 내부자 거래(SEC Form 4 최근 90일 장내 매수 P·매도 S, 10b5-1 사전계획 표시). 카드는 금리/신용/유동성/변동성·달러/수급 그룹별. 내부자 매수는 시장 전체 집계가 하루 수천 건 서류라 보유 종목 단위로만
 - **3단계(완료, 2026-12-11)**: 지표별 🟢안정/🟡주의/🔴위험 신호 + 기준값(`macro.js` 각 지표의 `rule`·`signal`, 직접 수정 가능). 시장 온도 점수 0~100 = 🟢100·🟡50·🔴0 의 가중평균(`weight`: VIX·하이일드 2, 금리차·10년물·연준 자산·달러 1, 나머지 0.5) → 70↑ 안정·40~70 주의·40↓ 위험. COT·역레포는 🔴를 주지 않음(방향 신호가 아님)
 - 보유 종목 경고(`app.js` holdingWarnings): VIX 🟡🔴 + 레버리지·인버스 ETF(LEV_TICKERS + 이름 2x/3x/Ultra/레버리지), 10년물 🔴 + 미국 종목, 달러 🟡🔴 + 한국 종목, 하이일드·금리차 🔴 + 전체, 점수 🔴 + 전체
-- 시장 온도 요약 카드(점수·게이지·지표 칩·보유 종목 경고)는 **홈 맨 위**와 시장 온도 화면 맨 위에 같은 카드(`tempCardHtml`)로 표시
+- 지표별 한 줄 의미 코멘트: `macro.js` 각 지표의 `mean`(신호 단계별 "그래서 무슨 뜻인지"), 점수 코멘트는 score.comment. 폰에서도 보이도록 마우스 툴팁이 아닌 글자로 표시
+- 시장 온도 요약 카드(점수·게이지·지표별 판단+의미 목록·보유 종목 경고)는 **홈 맨 위**와 시장 온도 화면 맨 위에 같은 카드(`tempCardHtml`)로 표시
 - 지표 정의(출처·설명·신호 기준)는 `server/macro.js` 의 INDICATORS 한곳에. FRED는 하루 1회, Yahoo는 1시간 캐시 → `data/macro.json`(gitignore). 실패 시 마지막 값 + "업데이트 실패" 표시, 1시간 뒤 재시도
 - API 키는 환경변수만: 내 PC는 `.env`(gitignore, 서버 시작 시 자동 로드), GitHub Actions 는 저장소 Secrets. 현재 필요한 키는 `FRED_API_KEY` 하나 (Render 에 넣어도 FRED 접속이 막혀 소용없음)
 - 참고용 문구 필수(매수·매도 추천 아님). GEX(옵션 감마 노출)는 무료 소스가 없어 미구현 — 유료: SpotGamma, MenthorQ, Unusual Whales, ORATS, Cboe DataShop / 무료 지수 단위 추정치: SqueezeMetrics DIX.csv

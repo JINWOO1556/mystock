@@ -394,3 +394,17 @@ div.krw { margin-left: 0; line-height: 1.2; }
   .temp-score { flex: none; border-right: 0; padding-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
   .ts-val { font-size: 36px; }
 }
+
+/* 시장 온도: 지표별 한 줄 코멘트 */
+.sig-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px 10px; }
+.sig-row { display: block; padding: 7px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); border-left-width: 3px; color: var(--text); text-decoration: none; }
+.sig-row:hover { background: #222a3c; }
+.sig-row.sig-green { border-left-color: #2fbf71; } .sig-row.sig-yellow { border-left-color: #e0b341; } .sig-row.sig-red { border-left-color: #ff5a5f; }
+.sr-head { font-size: 13px; line-height: 1.45; }
+.sr-name { color: var(--muted); }
+.sr-judge { font-size: 12px; }
+.sig-row.sig-green .sr-judge { color: #2fbf71; } .sig-row.sig-yellow .sr-judge { color: #e0b341; } .sig-row.sig-red .sr-judge { color: #ff6b70; }
+.sr-mean { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 2px; }
+.ts-comment { font-size: 12px; line-height: 1.5; margin-top: 6px; }
+.mc-mean { font-size: 12px; margin-top: 2px; }
+@media (max-width: 760px) { .sig-list { grid-template-columns: 1fr; } }
