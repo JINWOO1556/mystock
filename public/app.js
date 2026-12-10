@@ -171,6 +171,27 @@ function toast(msg) {
 const UP = '#f04452';
 const DOWN = '#3485fa';
 const PALETTE = ['#f5b400', '#3ddc84', '#c77dff', '#ff8c42', '#22b8cf', '#ff6b9a', '#a3e635'];
+/** 매물대(가격대별 거래량): bins 개 가격 칸 [{lo, hi, vol}] + poc(거래가 가장 많은 칸 번호) */
+function volumeProfile(candles, bins = 24, lo, hi) {
+  const c = candles.filter((x) => x.close != null && x.volume > 0);
+  if (c.length < 2) return null;
+  lo = lo ?? Math.min(...c.map((x) => x.low ?? x.close));
+  hi = hi ?? Math.max(...c.map((x) => x.high ?? x.close));
+  if (!(hi > lo)) return null;
+  const step = (hi - lo) / bins;
+  const out = Array.from({ length: bins }, (_, i) => ({ lo: lo + i * step, hi: lo + (i + 1) * step, vol: 0 }));
+  for (const x of c) {
+    const l = Math.max(lo, x.low ?? x.close), h = Math.min(hi, x.high ?? x.close);
+    const i0 = Math.min(bins - 1, Math.max(0, Math.floor((l - lo) / step)));
+    const i1 = Math.min(bins - 1, Math.max(0, Math.floor((h - lo) / step)));
+    const share = x.volume / (i1 - i0 + 1);
+    for (let i = i0; i <= i1; i++) out[i].vol += share;
+  }
+  let poc = 0;
+  out.forEach((b, i) => { if (b.vol > out[poc].vol) poc = i; });
+  return { bins: out, poc, max: out[poc].vol };
+}
+
 function makeChart(el, opts = {}) {
   el.innerHTML = '';
   return LC.createChart(el, {
@@ -203,6 +224,7 @@ const state = {
   mas: new Set([20, 60]),
   showFair: true,
   showTrend: localStorage.getItem('mystock.trend.main') !== '0',
+  showVP: localStorage.getItem('mystock.vp.main') !== '0', // 매물대 (기본 켜짐)
   fx: null,
   compare: [],
   tab: 'overview',
@@ -406,9 +428,16 @@ function priceVolSvg(candles, sym, avg = 0) {
     const tip = `${when(c[i].time)} · ${cur(c[i].close, sym)}${chg != null ? ` (${pct(chg)})` : ''} · 거래량 ${(c[i].volume || 0).toLocaleString('ko-KR')}`;
     hits += `<rect x="${(i * step).toFixed(1)}" y="0" width="${step.toFixed(2)}" height="${H}" fill="transparent" data-tip="${esc(tip)}"/>`;
   }
+  // 매물대: 5일 구간 가격대별 거래량, 왼쪽에서 오른쪽으로 희미한 가로 막대 (최다 거래 가격대는 노랑)
+  const vp = volumeProfile(c, 14, lo, hi);
+  const vpBars = vp ? vp.bins.map((b, i) => {
+    if (!b.vol) return '';
+    const y1 = +Y(b.hi), y2 = +Y(b.lo);
+    return `<rect x="0" y="${(y1 + 0.3).toFixed(1)}" width="${((b.vol / vp.max) * W * 0.35).toFixed(1)}" height="${Math.max(0.6, y2 - y1 - 0.6).toFixed(1)}" fill="${i === vp.poc ? '#e0b341' : '#8a93a6'}" opacity="${i === vp.poc ? 0.28 : 0.16}"/>`;
+  }).join('') : '';
   const avgLine = showAvg ? `<line x1="0" x2="${W}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="#9aa3b5" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"><title>평단가</title></line>` : '';
   return `<svg class="pv" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    ${seps}<g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${avgLine}
+    ${vpBars}${seps}<g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${avgLine}
     <path d="${up}" fill="none" stroke="${UP}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
     <path d="${dn}" fill="none" stroke="${DOWN}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${hits}</svg>`;
 }
@@ -533,7 +562,7 @@ function paintPortfolio() {
     <div class="pf-note muted">${hs.some((h) => isUSD(h.symbol)) ? (state.fx ? `미국 종목은 환율 ${fmtNum(state.fx, 1)}원으로 원화 환산해 합산` : '환율을 아직 못 받아 미국 종목은 합계에서 빠짐') : ''}</div>`;
   box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
     <th class="c-name">종목명<div class="s">보유 수량</div></th><th>총 수익<div class="s">평가손익</div></th><th>1주 가격<div class="s">평단가</div></th>
-    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">5일 가격 &amp; 거래량<div class="s">30분봉 · 점선=날짜 경계</div></th><th></th></tr></thead>
+    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">5일 가격 &amp; 거래량<div class="s">30분봉 · 점선=날짜 경계 · 왼쪽 희미한 막대=매물대</div></th><th></th></tr></thead>
     <tbody>${rows.join('')}</tbody></table></div>`;
   hs.forEach((h) => loadExtras(h.symbol, true));
   const f = $('.pf-edit', box);
@@ -625,7 +654,7 @@ function paintFavTable() {
   if (!list.length) return (box.innerHTML = '<div class="muted home-empty">아직 즐겨찾기가 없습니다. 오른쪽 위 칸이나 상단 검색에서 ☆ 를 눌러 추가하세요.</div>');
   box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
     <th class="c-name">종목명<div class="s">영문명</div></th><th>현재가<div class="s">${state.fx ? '원화 환산' : ''}</div></th><th>일간 등락<div class="s">1주당</div></th>
-    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">5일 가격 &amp; 거래량<div class="s">30분봉 · 점선=날짜 경계</div></th><th></th></tr></thead><tbody>
+    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">5일 가격 &amp; 거래량<div class="s">30분봉 · 점선=날짜 경계 · 왼쪽 희미한 막대=매물대</div></th><th></th></tr></thead><tbody>
     ${list.map((sym) => {
       const q = Q[sym] || {}, px = q.regularMarketPrice;
       return `<tr data-sym="${esc(sym)}">${nameCell(sym, q, esc(q.nameKo && q.name ? q.name : sym))}
@@ -1019,6 +1048,8 @@ async function loadChart(keepRange = false) {
       legend.push(`<span><i style="background:${PALETTE[i % PALETTE.length]}"></i>${esc(c)}</span>`);
     } catch {}
   }
+  // 매물대 (비교 모드에서는 % 축이라 생략)
+  if (state.showVP && !comparing) attachVolumeProfile(chart, state.series.main, data.candles, el, sym);
   // 추세선 (비교 모드에서는 % 축이라 생략)
   if (state.showTrend && !comparing) drawTrend(chart, data.candles, interval, { pf });
   drawFairLines();
@@ -1032,6 +1063,7 @@ async function loadChart(keepRange = false) {
   if (comparing) legend.unshift(`<span><i style="background:#e3e7ef"></i>${esc(state.stock?.name || sym)}</span><span>· 비교 모드: 세로축 = 화면 첫 봉 대비 %</span>`);
   else {
     legend.push(...[...state.mas].map((m) => `<span><i style="background:${MA_COLORS[m]}"></i>MA${m}<span class="tr">(${m}${intraday ? '봉' : interval === '1d' ? '일' : interval === '1wk' ? '주' : '개월'} 이동평균)</span></span>`));
+    if (state.showVP) legend.push('<span><i style="background:#8a93a6"></i>매물대<span class="tr">(화면 구간 가격대별 거래량, 노란 막대=최다 거래 가격대)</span></span>');
     if (state.showTrend) {
       const [lb] = TREND_CFG[interval] || TREND_CFG['1d'];
       legend.push(`<span><i style="background:#e3e7ef"></i>회귀 추세선(최근 ${lb}봉)·점선=±2σ 채널</span><span><i style="background:#3ddc84"></i>지지 추세선</span><span><i style="background:#ff8c42"></i>저항 추세선</span>`);
@@ -1039,6 +1071,36 @@ async function loadChart(keepRange = false) {
   }
   if (intraday) legend.push('<span><i style="background:#8b7cf6"></i>프리장</span><span><i style="background:#f04452"></i><i style="background:#3485fa"></i>정규장</span><span><i style="background:#22b8cf"></i>애프터장</span><span><i style="background:#f59f00"></i>데이장(데이터 있을 때)</span><span>· 시간축: 미 동부시간(ET)</span>');
   $('#chart-legend').innerHTML = legend.join('');
+}
+
+function attachVolumeProfile(chart, series, candles, el, sym) {
+  const layer = document.createElement('div');
+  layer.className = 'vprofile';
+  el.appendChild(layer);
+  let raf = 0;
+  const draw = () => {
+    raf = 0;
+    if (!layer.isConnected) return;
+    const lr = chart.timeScale().getVisibleLogicalRange();
+    if (!lr) return (layer.innerHTML = '');
+    const vis = candles.slice(Math.max(0, Math.floor(lr.from)), Math.min(candles.length, Math.ceil(lr.to) + 1));
+    const vp = volumeProfile(vis, 28);
+    if (!vp) return (layer.innerHTML = '');
+    const plotW = chart.timeScale().width();
+    const maxW = plotW * 0.28;
+    layer.innerHTML = vp.bins.map((b, i) => {
+      const y1 = series.priceToCoordinate(b.hi), y2 = series.priceToCoordinate(b.lo);
+      if (y1 == null || y2 == null || !b.vol) return '';
+      const top = Math.min(y1, y2) + 0.5, h = Math.max(1, Math.abs(y2 - y1) - 1);
+      const tip = `매물대 ${fmtPrice(b.lo, sym)} ~ ${fmtPrice(b.hi, sym)} · 거래량 ${Math.round(b.vol).toLocaleString('ko-KR')} (화면 구간의 ${((b.vol / vp.bins.reduce((s, x) => s + x.vol, 0)) * 100).toFixed(1)}%)${i === vp.poc ? ' · 가장 많이 거래된 가격대' : ''}`;
+      return `<i class="${i === vp.poc ? 'poc' : ''}" style="top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;width:${((b.vol / vp.max) * maxW).toFixed(1)}px" data-tip="${esc(tip)}"></i>`;
+    }).join('');
+  };
+  const later = () => { if (!raf) raf = requestAnimationFrame(draw); };
+  chart.timeScale().subscribeVisibleLogicalRangeChange(later);
+  chart.subscribeCrosshairMove(later); // 세로축 끌기 등 가격 축이 바뀔 때도 다시 그림
+  new ResizeObserver(later).observe(el);
+  setTimeout(later, 0);
 }
 
 async function drawFairLines() {
@@ -1703,6 +1765,13 @@ function init() {
     state.showTrend = !state.showTrend;
     localStorage.setItem('mystock.trend.main', state.showTrend ? '1' : '0');
     $('#toggle-trend').classList.toggle('active', state.showTrend);
+    loadChart(true);
+  };
+  $('#toggle-vp').classList.toggle('active', state.showVP);
+  $('#toggle-vp').onclick = () => {
+    state.showVP = !state.showVP;
+    localStorage.setItem('mystock.vp.main', state.showVP ? '1' : '0');
+    $('#toggle-vp').classList.toggle('active', state.showVP);
     loadChart(true);
   };
   $('#home-trend').onclick = () => {

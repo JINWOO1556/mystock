@@ -408,3 +408,10 @@ div.krw { margin-left: 0; line-height: 1.2; }
 .ts-comment { font-size: 12px; line-height: 1.5; margin-top: 6px; }
 .mc-mean { font-size: 12px; margin-top: 2px; }
 @media (max-width: 760px) { .sig-list { grid-template-columns: 1fr; } }
+
+/* 매물대 (메인 차트 왼쪽 희미한 가로 막대) */
+.vprofile { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.vprofile i { position: absolute; left: 0; background: rgba(138,147,166,.16); border-radius: 0 2px 2px 0; pointer-events: auto; }
+.vprofile i.poc { background: rgba(224,179,65,.26); }
+.vprofile i:hover { background: rgba(138,147,166,.3); }
+.vprofile i.poc:hover { background: rgba(224,179,65,.4); }
