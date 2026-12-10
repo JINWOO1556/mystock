@@ -1151,7 +1151,8 @@ function openTab(tab) {
 
 // 개요
 // 화면 이름 → 서버 stats 키 (대체 소스로 채운 값에 * 표시용)
-const STAT_KEY = { '시가총액': 'marketCap', '베타': 'beta', 'PER(TTM)': 'trailingPE', 'PBR': 'pbr', 'PSR': 'psr', 'ROE': 'roe', 'ROA': 'roa', '매출총이익률': 'grossMargin', '영업이익률': 'operatingMargin', '순이익률': 'profitMargin', '매출성장률(YoY)': 'revenueGrowth', '이익성장률(YoY)': 'earningsGrowth', '부채비율(D/E)': 'debtToEquity', '유동비율': 'currentRatio', '배당수익률': 'dividendYield' };
+const STAT_KEY = { '시가총액': 'marketCap', '베타': 'beta', 'PER(TTM)': 'trailingPE', 'PBR': 'pbr', 'PSR': 'psr', 'ROE': 'roe', 'ROA': 'roa', '매출총이익률': 'grossMargin', '영업이익률': 'operatingMargin', '순이익률': 'profitMargin', '매출성장률(YoY)': 'revenueGrowth', '이익성장률(YoY)': 'earningsGrowth', '부채비율(D/E)': 'debtToEquity', '유동비율': 'currentRatio', '배당수익률': 'dividendYield', '선행 PER': 'forwardPE', 'PEG': 'pegRatio', 'EV/EBITDA': 'evToEbitda' };
+const STAT_PCT = new Set(['roe', 'roa', 'grossMargin', 'operatingMargin', 'profitMargin', 'revenueGrowth', 'earningsGrowth', 'dividendYield']);
 // 개요
 TABS.overview = async (body, sym) => {
   const p = await api('/api/profile?symbol=' + encodeURIComponent(sym));
@@ -1190,7 +1191,7 @@ TABS.overview = async (body, sym) => {
   // 한국: 네이버 종합정보 + FnGuide 최근 결산 / 미국: Yahoo (막히면 네이버·SEC 로 대체 계산)
   const shown = krw ? (p.keyStats || []) : stats;
   const filled = new Set(p.statsFilled || []);
-  if (shown.length) html += `<h2 style="margin-top:16px">핵심 지표 <span class="muted" style="font-size:12px;font-weight:400">${krw ? '출처: 네이버 증권 · 괄호 연도 = 최근 결산 기준' : p.statsNote ? '* 표시 = 대체 소스로 계산' : '출처: Yahoo Finance'}</span></h2><div class="grid">${shown.map(([k, v]) => `<div class="stat"><div class="k">${ko(k)}${filled.has(STAT_KEY[k]) ? ' *' : ''}</div><div class="v">${v ?? '-'}</div></div>`).join('')}</div>${p.statsNote ? `<div class="muted" style="font-size:12px;margin-top:6px">ℹ ${esc(p.statsNote)}</div>` : ''}`;
+  if (shown.length) html += `<h2 style="margin-top:16px">핵심 지표 <span class="muted" style="font-size:12px;font-weight:400">${krw ? '출처: 네이버 증권 · 괄호 연도 = 최근 결산 기준' : p.statsNote ? '* 표시 = 대체 소스로 계산' : '출처: Yahoo Finance'}</span></h2><div class="grid">${shown.map(([k, v]) => { const key = STAT_KEY[k]; const raw = krw ? numOf(v) : st[key] == null ? null : STAT_PCT.has(key) ? st[key] * 100 : st[key]; return `<div class="stat${gradeAttr(finGrade(k, raw))}"><div class="k">${ko(k)}${filled.has(STAT_KEY[k]) ? ' *' : ''}</div><div class="v">${v ?? '-'}</div></div>`; }).join('')}</div><div class="fin-legend"><span class="fin-good">■ 진한 파랑 = 양호</span><span class="fin-bad">■ 빨강 = 부정적·과열</span><span class="muted">카드에 마우스를 올리면 기준 표시 · 업종마다 적정 수준이 달라 참고용</span></div>${p.statsNote ? `<div class="muted" style="font-size:12px;margin-top:6px">ℹ ${esc(p.statsNote)}</div>` : ''}`;
   else html += '<h2 style="margin-top:16px">핵심 지표</h2><div class="notice">핵심 지표를 불러오지 못했습니다 (데이터 소스 응답 없음)</div>';
   if (p.dealTrend?.length) {
     html += `<h2 style="margin-top:16px">투자자별 순매수 (주)</h2><div class="tbl-wrap"><table><thead><tr><th>일자</th><th>종가</th><th>외국인</th><th>기관</th><th>개인</th><th>외국인 보유율</th></tr></thead><tbody>
@@ -1336,12 +1337,63 @@ document.addEventListener('mousemove', (e) => {
   tipEl.style.top = e.clientY + 14 + 'px';
 });
 
+// ---------- 재무 지표 평가: 진한 파랑 = 양호(긍정) / 빨강 = 부정적·과열 ----------
+// [항목 이름 패턴, 판정(v) → 'good' | 'bad' | null, 기준 설명]. v 는 % 지표면 % 숫자(예: 15 = 15%), 배수 지표면 배수
+// 기준값은 여기서 직접 고치면 됨. 업종마다 적정 수준이 달라 참고용
+const FIN_RULES = [
+  [/매출총이익률/, (v) => (v >= 40 ? 'good' : v < 15 ? 'bad' : null), '매출총이익률: 40% 이상 양호 · 15% 미만 부정'],
+  [/영업이익률/, (v) => (v >= 15 ? 'good' : v < 0 ? 'bad' : null), '영업이익률: 15% 이상 양호 · 적자(0 미만) 부정'],
+  [/순이익률/, (v) => (v >= 10 ? 'good' : v < 0 ? 'bad' : null), '순이익률: 10% 이상 양호 · 적자 부정'],
+  [/^ROE/, (v) => (v >= 15 ? 'good' : v < 0 ? 'bad' : null), 'ROE: 15% 이상 양호 · 적자 부정'],
+  [/^ROA/, (v) => (v >= 8 ? 'good' : v < 0 ? 'bad' : null), 'ROA: 8% 이상 양호 · 적자 부정'],
+  [/매출성장률/, (v) => (v >= 10 ? 'good' : v < 0 ? 'bad' : null), '매출성장률: 10% 이상 양호 · 역성장 부정'],
+  [/이익성장률/, (v) => (v >= 10 ? 'good' : v < -10 ? 'bad' : null), '이익성장률: 10% 이상 양호 · −10% 미만 부정'],
+  [/부채비율/, (v) => (v <= 100 ? 'good' : v > 200 ? 'bad' : null), '부채비율: 100% 이하 양호 · 200% 초과 부정'],
+  [/당좌비율/, (v) => (v >= 100 ? 'good' : v < 50 ? 'bad' : null), '당좌비율: 100% 이상 양호 · 50% 미만 부정'],
+  [/유동비율/, (v) => { const x = v > 20 ? v / 100 : v; return x >= 1.5 ? 'good' : x < 1 ? 'bad' : null; }, '유동비율: 1.5배(150%) 이상 양호 · 1배 미만 부정'],
+  [/유보율/, (v) => (v >= 1000 ? 'good' : v < 100 ? 'bad' : null), '유보율: 1000% 이상 양호 · 100% 미만 부정'],
+  [/^(추정 |선행 )?PER/, (v) => (v < 0 ? 'bad' : v > 40 ? 'bad' : v <= 15 ? 'good' : null), 'PER: 15배 이하 양호(저평가) · 40배 초과 과열 · 적자(음수) 부정'],
+  [/^PBR/, (v) => (v > 8 ? 'bad' : v <= 1.5 ? 'good' : null), 'PBR: 1.5배 이하 양호 · 8배 초과 과열'],
+  [/^PSR/, (v) => (v > 15 ? 'bad' : v <= 2 ? 'good' : null), 'PSR: 2배 이하 양호 · 15배 초과 과열'],
+  [/^PEG/, (v) => (v < 0 ? 'bad' : v < 1 ? 'good' : v > 2.5 ? 'bad' : null), 'PEG: 1 미만 양호 · 2.5 초과 과열'],
+  [/EV\/EBITDA/, (v) => (v < 0 ? 'bad' : v < 10 ? 'good' : v > 30 ? 'bad' : null), 'EV/EBITDA: 10배 미만 양호 · 30배 초과 과열'],
+  [/^베타/, (v) => (v > 2 ? 'bad' : null), '베타: 2 초과면 시장보다 2배 넘게 출렁임(변동성 과열)'],
+  [/배당수익률/, (v) => (v >= 3 ? 'good' : null), '배당수익률: 3% 이상 양호'],
+];
+// 금액 항목: 적자(음수)면 부정. 전년 대비 증감은 이익·매출 계열만 평가
+const FIN_PROFIT_ROW = /매출|이익|EBIT|EBITDA|EPS|영업현금흐름|잉여현금흐름|FCF|당기순/;
+function finGrade(label, v) {
+  if (v == null || !isFinite(v)) return null;
+  const rule = FIN_RULES.find(([re]) => re.test(label));
+  if (rule) { const g = rule[1](v); return g ? { g, why: rule[2] } : null; }
+  if (FIN_PROFIT_ROW.test(label) && !/률/.test(label) && v < 0) return { g: 'bad', why: '적자(음수)' };
+  return null;
+}
+const gradeAttr = (gr) => (gr ? ` fin-${gr.g}" data-tip="${esc((gr.g === 'good' ? '양호 — ' : '주의 — ') + gr.why)}` : '');
+const numOf = (s) => (s == null ? null : typeof s === 'number' ? s : parseFloat(String(s).replace(/,/g, '').replace(/[^\d.\-]/g, '')));
+
 TABS.financials = async (body, sym, period = 'annual') => {
   const f = await api(`/api/financials?symbol=${encodeURIComponent(sym)}&period=${period}`);
   if (sym !== state.symbol) return;
   const krw = /\.(KS|KQ)$/.test(sym);
+  if (!krw) {
+    // 미국: 금액 행으로 비율 계산해 표 아래에 추가 (평가 색 표시용)
+    const R = (k) => f.rows.find((x) => x.key === k)?.values || [];
+    const ratio = (key, label, n, d, k = 100) => {
+      const vals = f.columns.map((_, i) => (n[i] != null && d[i] ? (n[i] / d[i]) * k : null));
+      if (vals.some((v) => v != null)) f.rows.push({ key, label, values: vals, ratio: true, unit: k === 100 ? '%' : '배' });
+    };
+    const rev = R('TotalRevenue'), ni = R('NetIncome'), eq = R('StockholdersEquity');
+    ratio('gm', '매출총이익률', R('GrossProfit'), rev);
+    ratio('om', '영업이익률', R('OperatingIncome'), rev);
+    ratio('nm', '순이익률', ni, rev);
+    ratio('roe', 'ROE', ni, eq.map((v) => (v > 0 ? v : null)));
+    ratio('de', '부채비율', R('TotalLiabilitiesNetMinorityInterest'), eq.map((v) => (v > 0 ? v : null)));
+    ratio('cr', '유동비율', R('CurrentAssets'), R('CurrentLiabilities'), 1);
+  }
   const fmtCell = (row, v) => {
     if (v == null) return '-';
+    if (row.ratio) return fmtNum(v, 2) + row.unit;
     if (krw) return /률|ROE|비율|PER|PBR/.test(row.label) ? fmtNum(v, 2) : fmtNum(v);
     if (/주식수/.test(row.label)) return fmtBig(v) + '주';
     return /EPS/.test(row.label) ? money(v, sym, true) : moneyBig(v, sym, true);
@@ -1352,6 +1404,7 @@ TABS.financials = async (body, sym, period = 'annual') => {
       <span class="muted">단위: ${krw ? esc(f.unit) : `USD (괄호는 현재 환율 ${fmtNum(state.fx, 1)}원 기준 원화 환산)`} · 출처: ${krw ? '네이버 증권(FnGuide)' : ko('Yahoo Finance + SEC XBRL')} · (E)=컨센서스 추정 · 그래프에 마우스를 올리면 값 표시</span></div>
     ${finCharts(f, sym)}
     <h2 style="margin-top:6px">재무제표 표</h2>
+    <div class="fin-legend"><span class="fin-good">■ 진한 파랑 = 양호(긍정)</span><span class="fin-bad">■ 빨강 = 부정적·과열</span><span class="muted">칸에 마우스를 올리면 기준 표시 · 업종마다 적정 수준이 달라 참고용</span></div>
     <div class="tbl-wrap"><table><thead><tr><th>항목</th>${f.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
     ${f.rows
       .map((r) => {
@@ -1359,8 +1412,10 @@ TABS.financials = async (body, sym, period = 'annual') => {
         return `<tr><td>${ko(r.label)}</td>${vals
           .map((v, i) => {
             const prev = vals[i - 1];
-            const yoy = prev && v != null && prev > 0 && !/률|ROE|비율|PER|PBR/.test(r.label) ? (v / prev - 1) * 100 : null;
-            return `<td>${fmtCell(r, v)}${yoy != null ? `<div class="${cls(yoy)}" style="font-size:10px">${pct(yoy, 1)}</div>` : ''}</td>`;
+            const yoy = prev && v != null && prev > 0 && !r.ratio && !/률|ROE|비율|PER|PBR/.test(r.label) ? (v / prev - 1) * 100 : null;
+            // 이익·매출 계열의 전년 대비: +10% 이상 양호(파랑), −10% 이하 부정(빨강). 부채 등은 평가하지 않음
+            const yg = yoy != null && FIN_PROFIT_ROW.test(r.label) ? (yoy >= 10 ? 'good' : yoy <= -10 ? 'bad' : '') : '';
+            return `<td class="${gradeAttr(finGrade(r.label, v))}">${fmtCell(r, v)}${yoy != null ? `<div class="yoy ${yg ? 'fin-' + yg : 'muted'}" style="font-size:10px">전년비 ${pct(yoy, 1)}</div>` : ''}</td>`;
           })
           .join('')}</tr>`;
       })

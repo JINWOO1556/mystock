@@ -415,3 +415,16 @@ div.krw { margin-left: 0; line-height: 1.2; }
 .vprofile i.poc { background: rgba(224,179,65,.26); }
 .vprofile i:hover { background: rgba(138,147,166,.3); }
 .vprofile i.poc:hover { background: rgba(224,179,65,.4); }
+
+/* 재무 지표 평가 색: 진한 파랑 = 양호, 빨강 = 부정적·과열 */
+td.fin-good, .stat.fin-good .v { color: #4f8cff; font-weight: 700; }
+td.fin-good { background: rgba(37, 99, 235, .14); }
+td.fin-bad, .stat.fin-bad .v { color: #ff4d5a; font-weight: 700; }
+td.fin-bad { background: rgba(240, 68, 82, .12); }
+.stat.fin-good { background: rgba(37, 99, 235, .16); box-shadow: inset 3px 0 0 #2563eb; }
+.stat.fin-bad { background: rgba(240, 68, 82, .13); box-shadow: inset 3px 0 0 #f04452; }
+.yoy.fin-good { color: #4f8cff; font-weight: 600; }
+.yoy.fin-bad { color: #ff4d5a; font-weight: 600; }
+.fin-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; margin: 6px 0 8px; }
+.fin-legend .fin-good { color: #4f8cff; font-weight: 700; }
+.fin-legend .fin-bad { color: #ff4d5a; font-weight: 700; }
