@@ -49,6 +49,10 @@ const FACT_TAGS = {
   OperatingIncome: ['OperatingIncomeLoss'],
   GrossProfit: ['GrossProfit'],
   StockholdersEquity: ['StockholdersEquity'],
+  TotalAssets: ['Assets'],
+  TotalLiabilitiesNetMinorityInterest: ['Liabilities'],
+  CurrentAssets: ['AssetsCurrent'],
+  CurrentLiabilities: ['LiabilitiesCurrent'],
 };
 
 async function facts(ticker) {

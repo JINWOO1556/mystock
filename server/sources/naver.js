@@ -148,6 +148,7 @@ async function usDetail(ticker) {
     nameKo: info.nameKo,
     industryKo: b?.industryCodeType?.industryGroupKor || null,
     overviewKo: ig?.corporateOverview || ig?.summaries?.summary || null,
+    consensus: ig?.consensusInfo ? { targetMean: num(ig.consensusInfo.priceTargetMean), targetHigh: num(ig.consensusInfo.priceTargetHigh), targetLow: num(ig.consensusInfo.priceTargetLow), recommMean: num(ig.consensusInfo.recommMean), date: ig.consensusInfo.createDate } : null,
     over: normOver(b?.overMarketPriceInfo),
     times: b?.marketOperatingTimeInfo || null,
   };
@@ -160,7 +161,9 @@ async function usMarketTimes() {
 
 async function profile(code) {
   const ig = await integration(code);
+  const ti = Object.fromEntries((ig.totalInfos || []).map((x) => [x.code, x.value]));
   return {
+    totalInfos: ti,
     description: ig.description,
     consensus: ig.consensusInfo ? { targetMean: num(ig.consensusInfo.priceTargetMean), recommMean: num(ig.consensusInfo.recommMean), date: ig.consensusInfo.createDate } : null,
     dealTrend: (ig.dealTrendInfos || []).map((d) => ({

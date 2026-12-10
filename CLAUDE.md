@@ -13,7 +13,7 @@ Claude는 이 프로젝트에서 작업할 때 이 문서를 먼저 읽는다. �
 - 모바일: 폭 760px 이하에서 ☰ 버튼으로 사이드바 서랍, 지금 열린 장만 표시, 홈 화면에 추가(manifest.json) 가능
 - 한계: 무료 플랜은 15분 미사용 시 잠들고 첫 접속에 30초~1분. 디스크가 재배포 때 초기화되므로 화면에서 저장한 적정주가 설정은 사라짐 → 영구 반영은 `server/valuation.config.json` 수정 후 커밋
 - `data/universe.json` 은 종목 목록 초기값으로 저장소에 포함 (클라우드에서 KRX KIND 가 403 차단 → 이 파일로 검색)
-- **클라우드에서 Yahoo 인증(crumb) API가 429 차단됨** (차트 v8 은 됨). 대체: 시세 = 네이버(한국·미국) / Yahoo 차트 meta(지수·환율·선물) → `quotesSafe()`, 옵션·공매도 잔고 = `sources/nasdaq.js`. 차단되면 10분간 crumb 재시도 안 함. 기업 상세 지표(ROE·베타 등 quoteSummary)는 클라우드에서 비어 있을 수 있음
+- **클라우드에서 Yahoo 인증(crumb) API가 429 차단됨** (차트 v8 은 됨). 대체: 시세 = 네이버(한국·미국) / Yahoo 차트 meta(지수·환율·선물) → `quotesSafe()`, 옵션·공매도 잔고 = `sources/nasdaq.js`. 차단되면 10분간 crumb 재시도 안 함. 기업 상세 지표(quoteSummary)가 막히면 개요 탭 핵심 지표를 대체 계산(`fillUsStats`): 시총·PER·PBR·배당=네이버, ROE·ROA·마진·성장률·부채비율·유동비율·PSR=SEC 공시 재무 최근 회계연도, 베타=1년 일간 수익률 vs S&P500 직접 계산, 컨센서스=네이버. 대체값은 화면에 * 표시. 선행PER·PEG·EV/EBITDA·내부자/기관 보유는 무료 대체 없음 → "-". 한국 종목 핵심 지표 = 네이버 종합정보 + FnGuide 최근 결산(`krKeyStats`)
 - 진단: `/healthz/sources` (로그인 불필요, 각 데이터 사이트 응답 여부만). 로컬에서 차단 상황 재현: `YAHOO_FORCE_BLOCK=1`
 
 ## 요구사항 (사용자 원본 기준)

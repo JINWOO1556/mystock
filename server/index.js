@@ -146,10 +146,101 @@ async function quoteMany(list) {
 async function profile(sym) {
   const info = await symbols.lookup(sym);
   if (isKR(sym)) {
-    const p = await naver.profile(codeOf(sym)).catch(() => ({}));
-    return { ...info, ...p };
+    const [p, f] = await Promise.all([naver.profile(codeOf(sym)).catch(() => ({})), naver.financials(codeOf(sym), 'annual').catch(() => null)]);
+    return { ...info, ...p, keyStats: krKeyStats(p.totalInfos || {}, f) };
   }
   const [s, nv] = await Promise.all([yahoo.summary(sym).catch(() => ({})), naver.usDetail(sym).catch(() => null)]);
+  const out = usProfile(info, s, nv);
+  await fillUsStats(sym, out);
+  return out;
+}
+
+/** 한국 핵심 지표: 네이버 종합정보(시세 기준) + FnGuide 최근 결산 연도 */
+function krKeyStats(ti, f) {
+  const out = [];
+  const add = (k, v) => v != null && v !== '' && v !== 'N/A' && out.push([k, String(v)]);
+  add('시가총액', ti.marketValue && ti.marketValue + '원');
+  add('PER', ti.per); add('추정 PER (컨센서스)', ti.cnsPer); add('PBR', ti.pbr);
+  add('EPS (주당순이익)', ti.eps); add('추정 EPS', ti.cnsEps); add('BPS (주당순자산)', ti.bps);
+  add('배당수익률', ti.dividendYieldRatio); add('주당배당금', ti.dividend);
+  add('외국인 보유율', ti.foreignRate);
+  add('52주 최고', ti.highPriceOf52Weeks && ti.highPriceOf52Weeks + '원'); add('52주 최저', ti.lowPriceOf52Weeks && ti.lowPriceOf52Weeks + '원');
+  if (f?.rows?.length) {
+    // 추정치(E)가 아닌 가장 최근 결산 연도
+    let ci = -1;
+    f.columns.forEach((c, i) => { if (!/E/.test(c)) ci = i; });
+    if (ci >= 0) {
+      const row = (k) => f.rows.find((x) => x.key === k)?.values?.[ci];
+      const p = (v) => (v == null || !isFinite(v) ? null : (+v).toFixed(2) + '%');
+      const yr = f.columns[ci].replace(/\.$/, '');
+      add(`ROE (${yr})`, p(row('ROE'))); add(`영업이익률 (${yr})`, p(row('영업이익률'))); add(`순이익률 (${yr})`, p(row('순이익률')));
+      add(`부채비율 (${yr})`, p(row('부채비율'))); add(`당좌비율 (${yr})`, p(row('당좌비율'))); add(`유보율 (${yr})`, p(row('유보율')));
+      const rev = f.rows.find((x) => x.key === '매출액')?.values, ni = f.rows.find((x) => x.key === '당기순이익')?.values;
+      if (ci > 0 && rev?.[ci] && rev[ci - 1] > 0) add(`매출성장률 (${yr})`, p((rev[ci] / rev[ci - 1] - 1) * 100));
+      if (ci > 0 && ni?.[ci] != null && ni[ci - 1] > 0) add(`순이익성장률 (${yr})`, p((ni[ci] / ni[ci - 1] - 1) * 100));
+    }
+  }
+  return out;
+}
+
+/** Yahoo 상세(quoteSummary)가 막히면(클라우드) 네이버 시세 지표 + SEC 공시 재무(최근 회계연도)로 빈칸 채움 */
+async function fillUsStats(sym, out) {
+  const st = out.stats;
+  const keys = ['marketCap', 'trailingPE', 'pbr', 'roe', 'grossMargin', 'revenueGrowth', 'currentRatio'];
+  if (keys.every((k) => st[k] != null)) return;
+  const [nq, sf, beta] = await Promise.all([naver.usQuote(sym).catch(() => null), sec.facts(sym).catch(() => null), st.beta == null ? betaFromChart(sym).catch(() => null) : null]);
+  const filled = new Set();
+  const set = (k, v) => { if (st[k] == null && v != null && isFinite(v)) { st[k] = v; filled.add(k); } };
+  if (nq) {
+    set('marketCap', nq.marketCap); set('trailingPE', nq.trailingPE); set('pbr', nq.priceToBook);
+    set('dividendYield', nq.trailingAnnualDividendYield); set('sharesOutstanding', nq.sharesOutstanding);
+  }
+  set('beta', beta);
+  const a = sf?.annual;
+  let fy = null;
+  if (a) {
+    const last = (m, i = 1) => { const ks = Object.keys(m || {}).sort(); return ks.length >= i ? [m[ks[ks.length - i]], ks[ks.length - i]] : [null, null]; };
+    const [rev, end] = last(a.TotalRevenue), [rev0] = last(a.TotalRevenue, 2);
+    const [ni] = last(a.NetIncome), [ni0] = last(a.NetIncome, 2);
+    const [gp] = last(a.GrossProfit), [oi] = last(a.OperatingIncome);
+    const [eq] = last(a.StockholdersEquity), [as] = last(a.TotalAssets), [li] = last(a.TotalLiabilitiesNetMinorityInterest);
+    const [ca] = last(a.CurrentAssets), [cl] = last(a.CurrentLiabilities);
+    const div = (x, y) => (x != null && y ? x / y : null);
+    fy = end;
+    set('roe', eq > 0 ? div(ni, eq) : null); set('roa', div(ni, as));
+    set('grossMargin', div(gp, rev)); set('operatingMargin', div(oi, rev)); set('profitMargin', div(ni, rev));
+    set('revenueGrowth', rev0 > 0 ? div(rev, rev0) - 1 : null); set('earningsGrowth', ni0 > 0 ? div(ni, ni0) - 1 : null);
+    set('debtToEquity', eq > 0 ? div(li, eq) * 100 : null); set('currentRatio', div(ca, cl));
+    set('psr', st.marketCap && rev > 0 ? st.marketCap / rev : null);
+  }
+  if (filled.size) out.statsNote = `Yahoo 상세 지표가 막혀 일부를 대체 계산: 시총·PER·PBR·배당 = 네이버 증권${fy ? ` · 수익성·성장·재무비율 = SEC 공시 재무(회계연도 ${fy} 결산, 부채비율은 총부채÷자본)` : ''}${filled.has('beta') ? ' · 베타 = 최근 1년 일간 수익률을 S&P500과 비교해 직접 계산' : ''}. 비어 있는 항목은 무료 대체 소스가 없음`;
+  out.statsFilled = [...filled];
+  // 애널리스트 컨센서스도 비었으면 네이버 값 사용
+  const c = out.consensus;
+  const nc = (await naver.usDetail(sym).catch(() => null))?.consensus;
+  if (nc && c.targetMean == null) Object.assign(c, { targetMean: nc.targetMean, targetHigh: nc.targetHigh, targetLow: nc.targetLow, recommMean: nc.recommMean, source: `네이버 증권 (${nc.date})` });
+}
+
+/** 베타: 최근 1년 일간 수익률의 S&P500 대비 기울기 (Yahoo 차트는 클라우드에서도 됨) */
+async function betaFromChart(sym) {
+  const [a, m] = await Promise.all([yahoo.chart(sym, '1d', '1y'), yahoo.chart('^GSPC', '1d', '1y')]);
+  const mm = new Map(m.candles.map((c) => [String(c.time), c.close]));
+  const pairs = [];
+  let pa = null, pm = null;
+  for (const c of a.candles) {
+    const x = mm.get(String(c.time));
+    if (x == null || c.close == null) continue;
+    if (pa != null) pairs.push([c.close / pa - 1, x / pm - 1]);
+    pa = c.close; pm = x;
+  }
+  if (pairs.length < 100) return null;
+  const mx = pairs.reduce((s, p) => s + p[1], 0) / pairs.length, my = pairs.reduce((s, p) => s + p[0], 0) / pairs.length;
+  let cov = 0, vr = 0;
+  for (const [y, x] of pairs) { cov += (x - mx) * (y - my); vr += (x - mx) ** 2; }
+  return vr ? cov / vr : null;
+}
+
+function usProfile(info, s, nv) {
   const ap = s.assetProfile || {};
   const fd = s.financialData || {};
   const ks = s.defaultKeyStatistics || {};

@@ -1150,6 +1150,9 @@ function openTab(tab) {
 }
 
 // 개요
+// 화면 이름 → 서버 stats 키 (대체 소스로 채운 값에 * 표시용)
+const STAT_KEY = { '시가총액': 'marketCap', '베타': 'beta', 'PER(TTM)': 'trailingPE', 'PBR': 'pbr', 'PSR': 'psr', 'ROE': 'roe', 'ROA': 'roa', '매출총이익률': 'grossMargin', '영업이익률': 'operatingMargin', '순이익률': 'profitMargin', '매출성장률(YoY)': 'revenueGrowth', '이익성장률(YoY)': 'earningsGrowth', '부채비율(D/E)': 'debtToEquity', '유동비율': 'currentRatio', '배당수익률': 'dividendYield' };
+// 개요
 TABS.overview = async (body, sym) => {
   const p = await api('/api/profile?symbol=' + encodeURIComponent(sym));
   if (sym !== state.symbol) return;
@@ -1162,7 +1165,7 @@ TABS.overview = async (body, sym) => {
         ['PBR', st.pbr?.toFixed(2)], ['PSR', st.psr?.toFixed(2)], ['PEG', st.pegRatio?.toFixed(2)], ['EV/EBITDA', st.evToEbitda?.toFixed(2)],
         ['ROE', pct1(st.roe)], ['ROA', pct1(st.roa)], ['매출총이익률', pct1(st.grossMargin)], ['영업이익률', pct1(st.operatingMargin)],
         ['순이익률', pct1(st.profitMargin)], ['매출성장률(YoY)', pct1(st.revenueGrowth)], ['이익성장률(YoY)', pct1(st.earningsGrowth)], ['부채비율(D/E)', st.debtToEquity?.toFixed(1)],
-        ['유동비율', st.currentRatio?.toFixed(2)], ['배당수익률', pct1(st.dividendYield)], ['배당성향', pct1(st.payoutRatio)], ['유통주식수', fmtBig(st.floatShares) + '주'],
+        ['유동비율', st.currentRatio?.toFixed(2)], ['배당수익률', pct1(st.dividendYield)], ['배당성향', pct1(st.payoutRatio)], st.floatShares ? ['유통주식수', fmtBig(st.floatShares) + '주'] : ['상장주식수', st.sharesOutstanding ? fmtBig(st.sharesOutstanding) + '주' : '-'],
         ['내부자 보유', pct1(st.heldByInsiders)], ['기관 보유', pct1(st.heldByInstitutions)],
       ];
   const c = p.consensus || {};
@@ -1170,7 +1173,7 @@ TABS.overview = async (body, sym) => {
   let html = `<div class="two-col"><div>
     <h2>기업 개요</h2>
     <div class="muted" style="margin-bottom:6px">${[withKo(p.sector, p.sectorKo || SECTOR_KO[p.sector]), withKo(p.industry, p.industryKo), esc(p.products || '')].filter(Boolean).join(' · ')}</div>
-    <div class="desc">${esc(Array.isArray(p.description) ? p.description.join(' ') : p.description || '설명 없음')}</div>
+    ${p.description || !p.descriptionKo ? `<div class="desc">${esc(Array.isArray(p.description) ? p.description.join(' ') : p.description || '설명 없음')}</div>` : ''}
     ${p.descriptionKo && p.descriptionKo !== p.description ? `<div class="desc-ko">(한글 개요) ${esc(p.descriptionKo)}</div>` : ''}
     ${p.website ? `<p><a href="${esc(p.website)}" target="_blank">${esc(p.website)}</a></p>` : ''}
     ${p.earningsDate?.length ? `<p>다음 실적발표: <b>${esc(p.earningsDate.join(' ~ '))}</b></p>` : ''}
@@ -1184,7 +1187,11 @@ TABS.overview = async (body, sym) => {
     </div>
     ${rec ? `<p class="muted">${rec}</p>` : ''}
   </div></div>`;
-  if (stats.length) html += `<h2 style="margin-top:16px">핵심 지표</h2><div class="grid">${stats.map(([k, v]) => `<div class="stat"><div class="k">${ko(k)}</div><div class="v">${v ?? '-'}</div></div>`).join('')}</div>`;
+  // 한국: 네이버 종합정보 + FnGuide 최근 결산 / 미국: Yahoo (막히면 네이버·SEC 로 대체 계산)
+  const shown = krw ? (p.keyStats || []) : stats;
+  const filled = new Set(p.statsFilled || []);
+  if (shown.length) html += `<h2 style="margin-top:16px">핵심 지표 <span class="muted" style="font-size:12px;font-weight:400">${krw ? '출처: 네이버 증권 · 괄호 연도 = 최근 결산 기준' : p.statsNote ? '* 표시 = 대체 소스로 계산' : '출처: Yahoo Finance'}</span></h2><div class="grid">${shown.map(([k, v]) => `<div class="stat"><div class="k">${ko(k)}${filled.has(STAT_KEY[k]) ? ' *' : ''}</div><div class="v">${v ?? '-'}</div></div>`).join('')}</div>${p.statsNote ? `<div class="muted" style="font-size:12px;margin-top:6px">ℹ ${esc(p.statsNote)}</div>` : ''}`;
+  else html += '<h2 style="margin-top:16px">핵심 지표</h2><div class="notice">핵심 지표를 불러오지 못했습니다 (데이터 소스 응답 없음)</div>';
   if (p.dealTrend?.length) {
     html += `<h2 style="margin-top:16px">투자자별 순매수 (주)</h2><div class="tbl-wrap"><table><thead><tr><th>일자</th><th>종가</th><th>외국인</th><th>기관</th><th>개인</th><th>외국인 보유율</th></tr></thead><tbody>
       ${p.dealTrend.map((d) => `<tr><td>${d.date.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}</td><td>${fmtNum(d.close)}</td><td class="${cls(d.foreign)}">${fmtNum(d.foreign)}</td><td class="${cls(d.organ)}">${fmtNum(d.organ)}</td><td class="${cls(d.individual)}">${fmtNum(d.individual)}</td><td>${esc(d.foreignHold)}</td></tr>`).join('')}</tbody></table></div>`;
