@@ -348,7 +348,7 @@ const holdSyms = () => holdings().map((h) => h.symbol);
 const addHolding = (sym) => { if (!holdSyms().includes(sym)) setHoldings([...holdings(), { symbol: sym, shares: 0, avg: 0 }]); };
 const removeHolding = (sym) => setHoldings(holdings().filter((h) => h.symbol !== sym));
 
-const favCache = { fair: {}, chart: {} }; // 180일 차트·적정주가는 자주 안 바뀌므로 10분 보관
+const favCache = { fair: {}, chart: {}, flow: {} }; // 180일 차트·적정주가는 자주 안 바뀌므로 10분 보관
 const homeState = { editing: null, Q: {} }; // editing = 수량 입력 중인 종목 (그동안 15초 갱신이 입력칸을 지우지 않게)
 
 // 시장 온도 카드용 작은 추세 그래프
@@ -425,6 +425,23 @@ function paintFair(sym) {
     td.innerHTML = `<div class="m">${cur(fair, sym)}</div><div class="s ${cls(up)}">${up >= 0 ? '상승여력' : '고평가'} ${pct(up, 0)}</div>`;
   });
 }
+// 옵션·공매도·다크풀 요약 칸: 매수 우위(긍정)=빨강, 매도 우위(부정)=파랑, 다크풀 급증(방향 없음)=노랑
+function flowHtml(f) {
+  if (!f) return '<div class="fl muted">불러오는 중…</div>';
+  if (f.unsupported) return `<div class="fl muted" data-tip="${esc(f.unsupported)}">미연동 (한국)</div>`;
+  const ic = { bull: '▲', bear: '▼', warn: '!', neutral: '–' };
+  const line = (label, x, word, num) => (x
+    ? `<div class="fl t-${x.tone}" data-tip="${esc(label + ': ' + x.headline)}"><span class="fl-l">${label}</span><b>${ic[x.tone] || '–'} ${word(x)}</b> <span class="fl-n">${num(x)}</span></div>`
+    : `<div class="fl muted"><span class="fl-l">${label}</span>데이터 없음</div>`);
+  const p1 = (v) => (v * 100).toFixed(1) + '%';
+  return line('옵션', f.options, (x) => ({ bull: '매수 우위', bear: '매도 우위' }[x.tone] || '중립'), (x) => (x.pcr != null ? 'P/C ' + x.pcr.toFixed(2) : ''))
+    + line('공매도', f.short, (x) => ({ bull: '낮음', bear: x.pct >= 0.2 ? '매우 높음' : '높음' }[x.tone] || '보통'), (x) => p1(x.pct))
+    + line('다크풀', f.darkpool, (x) => (x.tone === 'warn' ? '급증' : x.rel < -0.2 ? '한산' : '평소'), (x) => p1(x.ratio));
+}
+function paintFlow(sym) {
+  const f = favCache.flow[sym]?.v;
+  $$(`.c-flow[data-sym="${CSS.escape(sym)}"]`).forEach((td) => (td.innerHTML = flowHtml(f)));
+}
 function loadExtras(sym, withFair) {
   const now = Date.now();
   const ch = favCache.chart[sym];
@@ -435,6 +452,14 @@ function loadExtras(sym, withFair) {
       .catch(() => {});
   }
   paintCharts(sym);
+  const fl = favCache.flow[sym];
+  if (!fl || Date.now() - fl.t > 600000) {
+    favCache.flow[sym] = { t: Date.now(), v: fl?.v };
+    api('/api/flow?symbol=' + encodeURIComponent(sym))
+      .then((r) => { favCache.flow[sym].v = r || { unsupported: '데이터 없음' }; paintFlow(sym); })
+      .catch(() => { favCache.flow[sym].v = { options: null, short: null, darkpool: null }; paintFlow(sym); });
+  }
+  paintFlow(sym);
   if (!withFair) return;
   const fr = favCache.fair[sym];
   if (!fr || now - fr.t > 600000) {
@@ -483,11 +508,12 @@ function paintPortfolio() {
       ${cell(cur(px, sym), h.avg > 0 ? cur(h.avg, sym) : '-')}
       ${cell(cur(val, sym), cost != null ? cur(cost, sym) : '-')}
       ${cell(arrow(ch) + pct(q.regularMarketChangePercent), dpl != null ? cur(dpl, sym, true) : `${cur(ch, sym, true)} /주`, cls(ch))}
-      ${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}" data-avg="${h.avg || ''}"></td>
+      <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="m muted">…</div><div class="s">계산 중</div></td>
+      <td class="c-flow" data-sym="${esc(sym)}"></td>${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}" data-avg="${h.avg || ''}"></td>
       <td class="c-act"><span data-edit="${esc(sym)}" title="수량·평단가 입력">✎</span><span data-rm="${esc(sym)}" title="보유 종목에서 빼기">✕</span></td></tr>`;
     if (homeState.editing === sym) {
       const unit = isUSD(sym) ? '$' : '원';
-      html += `<tr class="edit-row"><td colspan="8"><form class="pf-edit" data-sym="${esc(sym)}">
+      html += `<tr class="edit-row"><td colspan="10"><form class="pf-edit" data-sym="${esc(sym)}">
         <b>${esc(q.nameKo || q.name || sym)}</b>
         <label>수량 <input name="shares" type="number" min="0" step="any" value="${h.shares || ''}" placeholder="0" /> 주</label>
         <label>평단가 <input name="avg" type="number" min="0" step="any" value="${h.avg || ''}" placeholder="0" /> ${unit}</label>
@@ -505,9 +531,9 @@ function paintPortfolio() {
     <div class="pf-note muted">${hs.some((h) => isUSD(h.symbol)) ? (state.fx ? `미국 종목은 환율 ${fmtNum(state.fx, 1)}원으로 원화 환산해 합산` : '환율을 아직 못 받아 미국 종목은 합계에서 빠짐') : ''}</div>`;
   box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
     <th class="c-name">종목명<div class="s">보유 수량</div></th><th>총 수익<div class="s">평가손익</div></th><th>1주 가격<div class="s">평단가</div></th>
-    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead>
+    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead>
     <tbody>${rows.join('')}</tbody></table></div>`;
-  hs.forEach((h) => loadExtras(h.symbol, false));
+  hs.forEach((h) => loadExtras(h.symbol, true));
   const f = $('.pf-edit', box);
   if (f) {
     f.querySelector('input').focus();
@@ -530,14 +556,14 @@ function paintFavTable() {
   if (!list.length) return (box.innerHTML = '<div class="muted home-empty">아직 즐겨찾기가 없습니다. 오른쪽 위 칸이나 상단 검색에서 ☆ 를 눌러 추가하세요.</div>');
   box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
     <th class="c-name">종목명<div class="s">영문명</div></th><th>현재가<div class="s">${state.fx ? '원화 환산' : ''}</div></th><th>일간 등락<div class="s">1주당</div></th>
-    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead><tbody>
+    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-flow">옵션 · 공매도 · 다크풀<div class="s">▲빨강 매수 우위 · ▼파랑 매도 우위</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead><tbody>
     ${list.map((sym) => {
       const q = Q[sym] || {}, px = q.regularMarketPrice;
       return `<tr data-sym="${esc(sym)}">${nameCell(sym, q, esc(q.nameKo && q.name ? q.name : sym))}
         ${cell(cur(px, sym), isUSD(sym) ? krwText(px) || '' : '')}
         ${cell(arrow(q.regularMarketChange) + pct(q.regularMarketChangePercent), cur(q.regularMarketChange, sym, true), cls(q.regularMarketChange))}
         <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="m muted">…</div><div class="s">계산 중</div></td>
-        ${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}"></td>
+        <td class="c-flow" data-sym="${esc(sym)}"></td>${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}"></td>
         <td class="c-act"><span data-rm="${esc(sym)}" title="즐겨찾기에서 빼기">✕</span></td></tr>`;
     }).join('')}</tbody></table></div>`;
   list.forEach((s) => loadExtras(s, true));

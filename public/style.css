@@ -346,3 +346,14 @@ div.krw { margin-left: 0; line-height: 1.2; }
   .home-tbl .c-name { position: sticky; left: 0; z-index: 1; background: var(--panel); max-width: 130px; box-shadow: 1px 0 0 var(--line); }
 }
 .fav-head h2 .muted { font-size: 12px; font-weight: 400; margin-left: 6px; }
+/* 홈 표: 옵션·공매도·다크풀 요약 칸 */
+.home-tbl .c-flow { text-align: left; min-width: 200px; }
+.home-tbl th.c-flow { text-align: left; }
+.fl { font-size: 12px; line-height: 1.55; white-space: nowrap; }
+.fl b { font-weight: 700; }
+.fl-l { display: inline-block; width: 40px; color: var(--muted); }
+.fl-n { color: var(--muted); }
+.fl.t-bull b { color: #f04452; }
+.fl.t-bear b { color: #3485fa; }
+.fl.t-warn b { color: #e0b341; }
+.fl.t-neutral b { color: var(--text); }

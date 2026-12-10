@@ -439,6 +439,26 @@ async function darkpoolFor(sym) {
   return { weekly: weeklyOut, venues, offExchange };
 }
 
+// ---------------- 홈 표용 옵션·공매도·다크풀 요약 (30분 캐시) ----------------
+// tone: bull=매수 우위(빨강) / bear=매도 우위(파랑) / neutral / warn(다크풀 급증: 방향 없음)
+const flowCache = new Map();
+async function flowFor(sym) {
+  const NA = '한국 종목은 미연동 (옵션·공매도는 KRX/KIS 필요, 다크풀 제도 없음)';
+  if (!sym || isKR(sym) || sym.startsWith('^')) return { unsupported: NA };
+  const hit = flowCache.get(sym);
+  if (hit && Date.now() - hit.t < 30 * 60e3) return hit.v;
+  const [o, s, d] = await Promise.allSettled([optionsFor(sym), shortFor(sym), darkpoolFor(sym)]);
+  const pick = (r, fn) => { try { const v = r.status === 'fulfilled' ? r.value : null; return v && !v.unsupported ? fn(v) : null; } catch { return null; } };
+  const op = await (async () => { const v = o.status === 'fulfilled' ? o.value : null; return v && v.calls?.length ? sentiment.options(sym, v).catch(() => null) : null; })();
+  const v = {
+    options: op ? { tone: op.tone, headline: op.headline, pcr: op.pcrV, pcrOI: op.pcrOI } : null,
+    short: pick(s, (x) => { const k = sentiment.short(x); return k.pctFloat == null ? null : { tone: k.tone, headline: k.headline, pct: k.pctFloat, approx: k.approx, dtc: k.dtc }; }),
+    darkpool: pick(d, (x) => { const k = sentiment.darkpool(x); return k.atsRatio == null ? null : { tone: k.tone, headline: k.headline, ratio: k.atsRatio, rel: k.rel }; }),
+  };
+  flowCache.set(sym, { t: Date.now(), v });
+  return v;
+}
+
 // ---------------- 테마 ----------------
 async function themeDetail(id) {
   const t = themes.members(id, await symbols.all());
@@ -482,6 +502,7 @@ const routes = {
   '/api/options': async (q) => { const o = await optionsFor(q.get('symbol'), q.get('date')); if (o && !o.unsupported && o.calls?.length) o.opinion = await sentiment.options(q.get('symbol'), o).catch(() => null); return o; },
   '/api/short': async (q) => { const o = await shortFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.short(o); } catch {} } return o; },
   '/api/darkpool': async (q) => { const o = await darkpoolFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.darkpool(o); } catch {} } return o; },
+  '/api/flow': (q) => flowFor(q.get('symbol')),
   '/api/themes': () => themes.list(),
   '/api/macro': () => macro.dashboard(),
   '/api/macro/insiders': (q) => macro.insiders((q.get('symbols') || '').split(',').map((s) => s.trim()).filter(Boolean)),

@@ -56,7 +56,7 @@ async function options(sym, o) {
   else if (score >= 1) { tone = 'bull'; headline = '매수세 우위 — 상승 쪽 베팅이 조금 더 많음'; }
   else if (score <= -3) { tone = 'bear'; headline = '매도세 강한 우위 — 하락 베팅·헤지가 많음'; }
   else if (score <= -1) { tone = 'bear'; headline = '매도세 우위 — 하락 대비 쪽이 조금 더 많음'; }
-  return { tone, headline, points, basis: `가까운 만기 ${exps.length}개 합산 · 거래량 콜 ${cv.toLocaleString()} / 풋 ${pv.toLocaleString()}` };
+  return { tone, headline, points, pcrV, pcrOI, score, basis: `가까운 만기 ${exps.length}개 합산 · 거래량 콜 ${cv.toLocaleString()} / 풋 ${pv.toLocaleString()}` };
 }
 
 // ---------- 공매도 ----------
@@ -97,7 +97,7 @@ function short(s) {
     if (diff < -0.05 && !trendTxt) trendTxt = '최근 공매도 거래 감소';
   }
   const headline = level ? `공매도가 ${level === '매우 높음' ? '매우 높다' : level === '높은 편' ? '높은 편이다' : level === '보통' ? '보통 수준이다' : '낮은 편이다'}${trendTxt ? ` · ${trendTxt}` : ''}` : '공매도 잔고 데이터 없음';
-  return { tone, headline, points };
+  return { tone, headline, points, pctFloat: i.shortPercentOfFloat ?? null, approx: !!i.approx, dtc: i.shortRatio ?? null };
 }
 
 // ---------- 다크풀 ----------
@@ -108,10 +108,12 @@ function darkpool(d) {
   const w = (d.weekly || []).filter((x) => x.atsRatio);
   let tone = 'neutral';
   let headline = '다크풀 데이터 부족';
+  let atsRatio = null, rel = null;
   if (w.length >= 3) {
     const last = w[w.length - 1];
     const avg = w.slice(0, -1).reduce((a, x) => a + x.atsRatio, 0) / (w.length - 1);
-    const rel = last.atsRatio / avg - 1;
+    rel = last.atsRatio / avg - 1;
+    atsRatio = last.atsRatio;
     if (rel > 0.2) { tone = 'warn'; headline = '다크풀 거래가 평소보다 많다 — 기관 대량 매매 활발'; }
     else if (rel < -0.2) headline = '다크풀 거래가 평소보다 적다 — 기관 대량 매매 한산';
     else headline = '다크풀 거래 평소 수준';
@@ -124,7 +126,7 @@ function darkpool(d) {
     points.push(`최근 5일 장외거래 비중 ${pc(a5)} (30일 평균 ${pc(a30)})${a5 > a30 * 1.1 ? ' — 늘어나는 중' : a5 < a30 * 0.9 ? ' — 줄어드는 중' : ''}`);
   }
   points.push('다크풀은 매수·매도 방향이 공개되지 않아, 주가 흐름과 함께 봐야 합니다');
-  return { tone, headline, points };
+  return { tone, headline, points, atsRatio, rel };
 }
 
 module.exports = { options, short, darkpool };
