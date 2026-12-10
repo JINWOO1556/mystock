@@ -3,7 +3,7 @@
 const { get, cached } = require('../net');
 
 // FRED 가 클라우드(Render) 접속을 막아서, GitHub Actions 가 하루 1회 받아 둔 사본 (.github/workflows/fred.yml)
-const MIRROR = process.env.FRED_MIRROR_URL || 'https://raw.githubusercontent.com/JINWOO1556/mystock/data/fred.json';
+const MIRROR = process.env.FRED_MIRROR_URL || 'https://raw.githubusercontent.com/JINWOO1556/mystock/refs/heads/data/fred.json';
 
 const hasKey = () => !!process.env.FRED_API_KEY;
 
