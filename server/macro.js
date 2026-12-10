@@ -10,7 +10,7 @@ const treasury = require('./sources/treasury');
 /** FRED 우선, 실패하면(클라우드 차단·키 없음) 대체 소스. 어느 쪽을 썼는지 기록 */
 const withFallback = (primary, primaryName, alt, altName) => async () => {
   try { return { points: await primary(), source: primaryName }; }
-  catch (e) { return { points: await alt(), source: altName, note: 'FRED 대신 ' + altName + ' (' + (e.code === 'NO_KEY' ? '키 없음' : 'FRED 접속 실패') + ')' }; }
+  catch (e) { return { points: await alt(), source: altName, note: (e.code === 'NO_KEY' ? '이 서버에 FRED 키 없음' : 'FRED 직접 접속 실패') + ' → ' + altName + ' 사용' }; }
 };
 
 const DAY = 86400000;
@@ -26,7 +26,8 @@ const INDICATORS = [
   },
   {
     id: 'hy', name: '하이일드 스프레드', unit: '%p', digits: 2, group: '신용',
-    source: 'FRED BAMLH0A0HYM2 (ICE BofA)', ttl: DAY, fetch: () => fred.series('BAMLH0A0HYM2'),
+    source: 'FRED BAMLH0A0HYM2 (ICE BofA)', ttl: DAY,
+    fetch: withFallback(() => fred.series('BAMLH0A0HYM2'), 'FRED BAMLH0A0HYM2 (ICE BofA)', () => fred.mirrorSeries('BAMLH0A0HYM2'), 'FRED BAMLH0A0HYM2 · GitHub 하루 1회 사본'),
     why: '신용등급 낮은 회사채가 국채보다 더 받는 이자. 벌어지면 돈 빌려주기를 꺼린다는 뜻 → 위험회피',
   },
   {

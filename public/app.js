@@ -1533,7 +1533,7 @@ async function openMacro() {
     const d = await api('/api/macro');
     if (location.hash !== '#/macro') return;
     $('#macro-grid').innerHTML = d.indicators.map(macroCard).join('')
-      + (d.fredKey ? '' : '<div class="notice" style="grid-column:1/-1">FRED API 키가 설정되지 않았습니다. 무료 발급 후 PC는 <b>.env</b> 파일, 클라우드는 Render <b>Environment</b> 에 <b>FRED_API_KEY</b> 로 넣으면 금리차·하이일드 스프레드가 채워집니다.</div>');
+      + (d.indicators.some((m) => m.value == null && /FRED|사본/.test(m.error || m.source)) ? '<div class="notice" style="grid-column:1/-1">FRED 지표가 비어 있습니다. FRED는 클라우드 서버 접속을 막아서 <b>GitHub이 하루 1회 대신 받아</b> 옵니다. 무료 FRED 키를 GitHub 저장소 <b>Settings → Secrets and variables → Actions</b> 에 <b>FRED_API_KEY</b> 로 등록하면 채워집니다. (내 PC에서는 .env 에 넣어도 됨)</div>' : '');
   } catch (e) {
     $('#macro-grid').innerHTML = `<div class="notice">지표를 불러오지 못했습니다: ${esc(e.message)}</div>`;
   }

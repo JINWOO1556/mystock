@@ -1,6 +1,9 @@
 // FRED (미 세인트루이스 연준) 경제 시계열 — API 키 필요 (환경변수 FRED_API_KEY)
 // 키 발급: https://fredaccount.stlouisfed.org/apikeys (무료)
-const { get } = require('../net');
+const { get, cached } = require('../net');
+
+// FRED 가 클라우드(Render) 접속을 막아서, GitHub Actions 가 하루 1회 받아 둔 사본 (.github/workflows/fred.yml)
+const MIRROR = process.env.FRED_MIRROR_URL || 'https://raw.githubusercontent.com/JINWOO1556/mystock/data/fred.json';
 
 const hasKey = () => !!process.env.FRED_API_KEY;
 
@@ -29,4 +32,15 @@ async function series(id, { days = 400 } = {}) {
   return out;
 }
 
-module.exports = { series, hasKey };
+/** GitHub 사본에서 시계열 읽기 (1시간 캐시) */
+async function mirrorSeries(id) {
+  const m = await cached('fred:mirror', 3600, async () => {
+    try { return await get(MIRROR, { timeout: 20000 }); }
+    catch (e) { throw new Error(e.status === 404 ? 'GitHub FRED 사본이 아직 없음 — GitHub 저장소에 FRED_API_KEY 시크릿 등록 후 생성됨' : `GitHub FRED 사본 읽기 실패 (HTTP ${e.status || e.name})`); }
+  });
+  const rows = m.series?.[id];
+  if (!rows?.length) throw new Error(`GitHub FRED 사본에 ${id} 없음${m.errors?.[id] ? ' (' + m.errors[id] + ')' : ''}`);
+  return rows.map(([date, value]) => ({ date, value }));
+}
+
+module.exports = { series, mirrorSeries, hasKey, MIRROR };

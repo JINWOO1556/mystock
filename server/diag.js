@@ -21,6 +21,7 @@ const CHECKS = [
     r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', no);
   })],
   ['treasury', () => get('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/' + new Date().getFullYear() + '/all?type=daily_treasury_yield_curve&field_tdr_date_value=' + new Date().getFullYear() + '&page&_format=csv', { as: 'text' })],
+  ['fred-mirror(github)', () => get(require('./sources/fred').MIRROR)],
   ['krx-kind', () => get('https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&marketType=stockMkt', { as: 'buffer' })],
 ];
 
