@@ -1,0 +1,33 @@
+# FRED 데이터 하루 1회 받아오기
+# FRED 가 Render 클라우드 서버 접속을 막아서, GitHub 서버가 대신 받아 `data` 브랜치의 fred.json 으로 올림
+# 앱(server/sources/fred.js)은 FRED 직접 접속이 안 되면 이 파일을 읽음
+# 필요: 저장소 Settings → Secrets and variables → Actions → FRED_API_KEY
+name: fred-daily
+on:
+  schedule:
+    - cron: '30 12 * * *'   # 매일 12:30 UTC (한국 21:30) — FRED 전날 데이터 반영 후
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/fetch-fred.js out/fred.json
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      - name: data 브랜치에 올리기 (파일이 만들어졌을 때만)
+        run: |
+          [ -f out/fred.json ] || { echo "fred.json 없음 — 올리지 않음"; exit 0; }
+          cd out
+          git init -q -b data
+          git config user.name "mystock-bot"
+          git config user.email "mystock-bot@users.noreply.github.com"
+          git add fred.json
+          git commit -q -m "FRED 데이터 $(date -u +%Y-%m-%d)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
