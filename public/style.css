@@ -297,3 +297,52 @@ div.krw { margin-left: 0; line-height: 1.2; }
 .mc-extra { font-size: 12px; color: #c9cfdb; }
 .hi-title { margin: 14px 0 6px; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
 #hold-insiders td .sub { font-size: 11px; color: var(--muted); }
+
+/* ---------- 홈: 보유 종목 · 즐겨찾기 표 (6차) ---------- */
+.home-card { padding-bottom: 6px; }
+.home-empty { padding: 18px 4px; }
+.pf-sum { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 36px; padding: 4px 2px 14px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.pf-sum:empty { display: none; }
+.pf-stat .l { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.pf-stat .v { font-size: 22px; font-weight: 700; letter-spacing: -.3px; }
+.pf-stat .v small { font-size: 14px; font-weight: 600; margin-left: 4px; }
+.pf-note { font-size: 12px; margin-left: auto; }
+.home-tbl-wrap { overflow-x: auto; }
+.home-tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.home-tbl th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: bottom; }
+.home-tbl th .s { font-weight: 400; opacity: .75; margin-top: 2px; }
+.home-tbl td { padding: 12px 12px; border-bottom: 1px solid #1f2633; vertical-align: middle; white-space: nowrap; }
+.home-tbl tbody tr[data-sym] { cursor: pointer; transition: background .12s; }
+.home-tbl tbody tr[data-sym]:hover { background: rgba(255,255,255,.035); }
+.home-tbl tbody tr:last-child td { border-bottom: 0; }
+.home-tbl .num { text-align: right; }
+.home-tbl .m { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.home-tbl .s { font-size: 12px; color: var(--muted); line-height: 1.35; margin-top: 3px; }
+.home-tbl td.up .m, .home-tbl td.up .s, .home-tbl .s.up { color: var(--up, #f04452); }
+.home-tbl td.down .m, .home-tbl td.down .s, .home-tbl .s.down { color: var(--down, #3485fa); }
+.home-tbl .c-name { text-align: left; max-width: 220px; }
+.home-tbl td.c-name .m { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.home-tbl td.c-name .s { overflow: hidden; text-overflow: ellipsis; }
+.home-tbl .need { color: #e0b341; }
+.home-tbl .c-info { text-align: center; }
+.home-tbl .tk { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); }
+.home-tbl .c-chart { width: 240px; text-align: center; padding-top: 8px; padding-bottom: 8px; }
+.home-tbl td.c-chart { min-width: 240px; }
+.pv { width: 240px; height: 58px; display: block; }
+.pv-empty { width: 240px; height: 58px; line-height: 58px; font-size: 12px; text-align: center; }
+.home-tbl .c-act { width: 1%; text-align: right; color: var(--muted); }
+.home-tbl .c-act span { cursor: pointer; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
+.home-tbl .c-act span:hover { background: var(--panel2); color: var(--text, #e6e9ef); }
+.home-tbl .edit-row td { background: rgba(255,212,0,.05); padding: 10px 12px; }
+.pf-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.pf-edit input { width: 120px; margin: 0 4px; }
+.pf-edit button { padding: 5px 14px; }
+@media (max-width: 760px) {
+  .pf-sum { gap: 8px 20px; }
+  .pf-stat .v { font-size: 18px; }
+  .pf-note { margin-left: 0; width: 100%; }
+  .home-tbl th, .home-tbl td { padding: 10px 8px; }
+  .home-tbl .m { font-size: 14px; }
+  .home-tbl .c-name { position: sticky; left: 0; z-index: 1; background: var(--panel); max-width: 130px; box-shadow: 1px 0 0 var(--line); }
+}
+.fav-head h2 .muted { font-size: 12px; font-weight: 400; margin-left: 6px; }

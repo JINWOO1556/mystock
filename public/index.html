@@ -119,12 +119,20 @@
 
       <!-- 홈 -->
       <div id="home-view">
-        <div class="card fav-wrap">
+        <div class="card home-card">
+          <div class="fav-head">
+            <h2>💼 내 보유 종목 <span class="muted" id="pf-sub"></span></h2>
+            <div class="fav-add search"><input id="pf-input" type="text" placeholder="＋ 보유 종목 추가 (이름·코드·티커)" autocomplete="off" /><div id="pf-results" class="dropdown hidden"></div></div>
+          </div>
+          <div id="pf-sum" class="pf-sum"></div>
+          <div id="pf-table"></div>
+        </div>
+        <div class="card home-card">
           <div class="fav-head">
             <h2>⭐ 즐겨찾기 <span class="muted" id="fav-sub"></span></h2>
             <div class="fav-add search"><input id="fav-input" type="text" placeholder="＋ 종목 추가 (이름·코드·티커)" autocomplete="off" /><div id="fav-results" class="dropdown hidden"></div></div>
           </div>
-          <div id="fav-grid" class="fav-grid"></div>
+          <div id="fav-table"></div>
         </div>
         <div class="card">
           <h2>시장 지수 비교</h2>

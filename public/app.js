@@ -338,8 +338,20 @@ function clearTimers() {
   state.timers = [];
 }
 
-// ---------- 홈: 즐겨찾기 대시보드 (앱을 켜면 가장 먼저 보임) ----------
-const favCache = { spark: {}, fair: {} }; // 1개월 차트·적정주가는 자주 안 바뀌므로 10분 보관
+// ---------- 홈: 보유 종목 · 즐겨찾기 표 (앱을 켜면 가장 먼저 보임) ----------
+// 보유 종목: [{symbol, shares, avg}] (avg=평단가, 한국 원 / 미국 $). 즐겨찾기와 별도, 시장 온도 화면과 공유
+// 예전 형식(심볼 문자열 배열)은 수량·평단가 0으로 자동 변환
+const HOLD_KEY = 'mystock.holdings';
+const holdings = () => JSON.parse(localStorage.getItem(HOLD_KEY) || '[]').map((h) => (typeof h === 'string' ? { symbol: h, shares: 0, avg: 0 } : h));
+const setHoldings = (l) => localStorage.setItem(HOLD_KEY, JSON.stringify(l));
+const holdSyms = () => holdings().map((h) => h.symbol);
+const addHolding = (sym) => { if (!holdSyms().includes(sym)) setHoldings([...holdings(), { symbol: sym, shares: 0, avg: 0 }]); };
+const removeHolding = (sym) => setHoldings(holdings().filter((h) => h.symbol !== sym));
+
+const favCache = { fair: {}, chart: {} }; // 180일 차트·적정주가는 자주 안 바뀌므로 10분 보관
+const homeState = { editing: null, Q: {} }; // editing = 수량 입력 중인 종목 (그동안 15초 갱신이 입력칸을 지우지 않게)
+
+// 시장 온도 카드용 작은 추세 그래프
 function sparkSvg(pts) {
   if (!pts || pts.length < 2) return '<div class="spark muted">차트 없음</div>';
   const w = 150, h = 40;
@@ -348,61 +360,220 @@ function sparkSvg(pts) {
   const col = pts[pts.length - 1] >= pts[0] ? UP : DOWN;
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${xy.join(' ')} ${w},${h}" fill="${col}" opacity=".12"/><polyline points="${xy.join(' ')}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
 }
-async function loadFavExtras(sym) {
+
+// 금액: 미국 $ (소수 2자리), 한국 원. sign=true면 + 붙임
+function cur(v, sym, sign = false) {
+  if (v == null || !isFinite(v)) return '-';
+  const s = v < 0 ? '−' : sign && v > 0 ? '+' : '';
+  const a = Math.abs(v);
+  return isUSD(sym) ? `${s}$${a.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `${s}${Math.round(a).toLocaleString('ko-KR')}원`;
+}
+const won = (v, sign = false) => (v == null || !isFinite(v) ? '-' : `${v < 0 ? '−' : sign && v > 0 ? '+' : ''}${Math.round(Math.abs(v)).toLocaleString('ko-KR')}원`);
+const toKrw = (v, sym) => (v == null ? null : isUSD(sym) ? (state.fx ? v * state.fx : null) : v);
+const arrow = (v) => (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '');
+const shortCode = (sym) => sym.replace(/\.(KS|KQ)$/, '');
+const flag = (sym) => (isKR(sym) ? '🇰🇷' : '🇺🇸');
+
+/** 180일 가격선 + 거래량 막대. 전날보다 오른 날은 빨강, 내린 날은 파랑 (선 구간·막대 모두). avg>0 이면 평단가 점선 */
+function priceVolSvg(candles, sym, avg = 0) {
+  const c = (candles || []).filter((x) => x.close != null);
+  if (c.length < 2) return '<div class="pv-empty muted">차트 없음</div>';
+  const W = 240, PH = 40, GAP = 4, VH = 14, H = PH + GAP + VH;
+  const n = c.length, step = W / n;
+  const closes = c.map((x) => x.close);
+  let lo = Math.min(...closes), hi = Math.max(...closes);
+  const showAvg = avg > 0 && avg > lo * 0.8 && avg < hi * 1.25; // 너무 멀면 선이 납작해지므로 생략
+  if (showAvg) { lo = Math.min(lo, avg); hi = Math.max(hi, avg); }
+  const span = hi - lo || 1;
+  const X = (i) => ((i + 0.5) * step).toFixed(1);
+  const Y = (v) => (2 + (1 - (v - lo) / span) * (PH - 4)).toFixed(1);
+  const vmax = Math.max(...c.map((x) => x.volume || 0)) || 1;
+  const day = (t) => (typeof t === 'number' ? new Date(t * 1000).toISOString().slice(0, 10) : String(t).slice(0, 10));
+  let up = '', dn = '', vUp = '', vDn = '', hits = '', dir = 1;
+  for (let i = 0; i < n; i++) {
+    const d = i ? c[i].close - c[i - 1].close : 0;
+    if (d) dir = d > 0 ? 1 : -1; // 보합이면 직전 방향 유지
+    if (i) {
+      const seg = `M${X(i - 1)} ${Y(c[i - 1].close)}L${X(i)} ${Y(c[i].close)}`;
+      if (dir > 0) up += seg; else dn += seg;
+    }
+    const bh = Math.max(0.8, ((c[i].volume || 0) / vmax) * VH);
+    const bar = `<rect x="${(i * step + 0.3).toFixed(1)}" y="${(H - bh).toFixed(1)}" width="${Math.max(step - 0.6, 0.5).toFixed(2)}" height="${bh.toFixed(1)}"/>`;
+    if (dir > 0) vUp += bar; else vDn += bar;
+    const chg = i ? (c[i].close / c[i - 1].close - 1) * 100 : null;
+    const tip = `${day(c[i].time)} · 종가 ${cur(c[i].close, sym)}${chg != null ? ` (${pct(chg)})` : ''} · 거래량 ${(c[i].volume || 0).toLocaleString('ko-KR')}`;
+    hits += `<rect x="${(i * step).toFixed(1)}" y="0" width="${step.toFixed(2)}" height="${H}" fill="transparent" data-tip="${esc(tip)}"/>`;
+  }
+  const avgLine = showAvg ? `<line x1="0" x2="${W}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="#9aa3b5" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"><title>평단가</title></line>` : '';
+  return `<svg class="pv" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${avgLine}
+    <path d="${up}" fill="none" stroke="${UP}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path d="${dn}" fill="none" stroke="${DOWN}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${hits}</svg>`;
+}
+function paintCharts(sym) {
+  const v = favCache.chart[sym]?.v;
+  if (!v) return;
+  $$(`.c-chart[data-sym="${CSS.escape(sym)}"]`).forEach((td) => (td.innerHTML = priceVolSvg(v, sym, +td.dataset.avg || 0)));
+}
+function paintFair(sym) {
+  const fair = favCache.fair[sym]?.v;
+  $$(`.c-fair[data-sym="${CSS.escape(sym)}"]`).forEach((td) => {
+    const px = +td.dataset.px;
+    if (fair === undefined || favCache.fair[sym]?.pending) return;
+    if (!fair || !px) return (td.innerHTML = '<div class="m muted">-</div><div class="s">계산 불가</div>');
+    const up = (fair / px - 1) * 100;
+    td.innerHTML = `<div class="m">${cur(fair, sym)}</div><div class="s ${cls(up)}">${up >= 0 ? '상승여력' : '고평가'} ${pct(up, 0)}</div>`;
+  });
+}
+function loadExtras(sym, withFair) {
   const now = Date.now();
-  const sp = favCache.spark[sym];
-  if (!sp || now - sp.t > 600000) {
-    favCache.spark[sym] = { t: now, v: null };
-    api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=1d&range=1mo`)
-      .then((r) => { favCache.spark[sym].v = r.candles.map((c) => c.close); paintFav(sym); })
+  const ch = favCache.chart[sym];
+  if (!ch || now - ch.t > 600000) {
+    favCache.chart[sym] = { t: now, v: ch?.v };
+    api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=1d&range=6mo`)
+      .then((r) => { favCache.chart[sym].v = r.candles; paintCharts(sym); })
       .catch(() => {});
   }
+  paintCharts(sym);
+  if (!withFair) return;
   const fr = favCache.fair[sym];
   if (!fr || now - fr.t > 600000) {
-    favCache.fair[sym] = { t: now, v: null };
+    favCache.fair[sym] = { t: now, v: fr?.v, pending: !fr };
     api('/api/valuation?symbol=' + encodeURIComponent(sym))
-      .then((r) => { favCache.fair[sym].v = typeof r.fair === "number" ? r.fair : null; paintFav(sym); })
-      .catch(() => {});
+      .then((r) => { favCache.fair[sym] = { t: now, v: typeof r.fair === 'number' ? r.fair : null }; paintFair(sym); })
+      .catch(() => { favCache.fair[sym] = { t: now, v: null }; paintFair(sym); });
+  }
+  paintFair(sym);
+}
+
+const cell = (main, sub, cl = '') => `<td class="num ${cl}"><div class="m">${main}</div><div class="s">${sub}</div></td>`;
+const nameCell = (sym, q, sub) => `<td class="c-name"><div class="m">${esc(q.nameKo || q.name || q.shortName || sym)}</div><div class="s">${sub}</div></td>`;
+const infoCell = (sym) => `<td class="c-info"><span class="tk">${flag(sym)} ${esc(shortCode(sym))}</span></td>`;
+
+function paintPortfolio() {
+  const box = $('#pf-table');
+  if (!box) return;
+  const hs = holdings(), Q = homeState.Q;
+  $('#pf-sub').textContent = hs.length ? `${hs.length}종목 · 15초마다 갱신 · 행 클릭=상세, ✎=수량·평단가` : '';
+  if (!hs.length) {
+    $('#pf-sum').innerHTML = '';
+    return (box.innerHTML = '<div class="muted home-empty">아직 보유 종목이 없습니다. 오른쪽 위 칸에서 검색해 추가한 뒤 ✎ 를 눌러 수량·평단가를 입력하세요.</div>');
+  }
+  let tv = 0, tvc = 0, tc = 0, td = 0, noFx = false;
+  const rows = hs.map((h) => {
+    const sym = h.symbol, q = Q[sym] || {};
+    const px = q.regularMarketPrice, ch = q.regularMarketChange;
+    const val = h.shares > 0 && px != null ? px * h.shares : null;
+    const cost = h.shares > 0 && h.avg > 0 ? h.avg * h.shares : null;
+    const pl = val != null && cost != null ? val - cost : null;
+    const plp = pl != null ? (pl / cost) * 100 : null;
+    const dpl = val != null && ch != null ? ch * h.shares : null;
+    if (val != null) {
+      const k = toKrw(val, sym);
+      if (k == null) noFx = true;
+      else {
+        tv += k;
+        if (cost != null) { tvc += k; tc += toKrw(cost, sym); }
+        if (dpl != null) td += toKrw(dpl, sym);
+      }
+    }
+    const sharesTxt = h.shares > 0 ? `${h.shares.toLocaleString('ko-KR')}주` : '<span class="need">수량 미입력</span>';
+    let html = `<tr data-sym="${esc(sym)}">${nameCell(sym, q, sharesTxt)}
+      ${cell(pl != null ? arrow(plp) + pct(plp) : '-', pl != null ? cur(pl, sym, true) : '평단가 입력 필요', cls(pl))}
+      ${cell(cur(px, sym), h.avg > 0 ? cur(h.avg, sym) : '-')}
+      ${cell(cur(val, sym), cost != null ? cur(cost, sym) : '-')}
+      ${cell(arrow(ch) + pct(q.regularMarketChangePercent), dpl != null ? cur(dpl, sym, true) : `${cur(ch, sym, true)} /주`, cls(ch))}
+      ${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}" data-avg="${h.avg || ''}"></td>
+      <td class="c-act"><span data-edit="${esc(sym)}" title="수량·평단가 입력">✎</span><span data-rm="${esc(sym)}" title="보유 종목에서 빼기">✕</span></td></tr>`;
+    if (homeState.editing === sym) {
+      const unit = isUSD(sym) ? '$' : '원';
+      html += `<tr class="edit-row"><td colspan="8"><form class="pf-edit" data-sym="${esc(sym)}">
+        <b>${esc(q.nameKo || q.name || sym)}</b>
+        <label>수량 <input name="shares" type="number" min="0" step="any" value="${h.shares || ''}" placeholder="0" /> 주</label>
+        <label>평단가 <input name="avg" type="number" min="0" step="any" value="${h.avg || ''}" placeholder="0" /> ${unit}</label>
+        <button type="submit" class="primary">저장</button><button type="button" data-cancel="1">취소</button>
+        <span class="muted">이 브라우저에만 저장됩니다</span></form></td></tr>`;
+    }
+    return html;
+  });
+  const totPl = tc ? tvc - tc : null;
+  const prevV = tv - td;
+  $('#pf-sum').innerHTML = `
+    <div class="pf-stat"><div class="l">총 평가금액</div><div class="v">${tv ? won(tv) : '-'}</div></div>
+    <div class="pf-stat"><div class="l">총 수익</div><div class="v ${cls(totPl)}">${totPl != null ? `${won(totPl, true)} <small>${arrow(totPl)}${pct((totPl / tc) * 100)}</small>` : '-'}</div></div>
+    <div class="pf-stat"><div class="l">오늘 수익</div><div class="v ${cls(td)}">${tv ? `${won(td, true)} <small>${arrow(td)}${pct(prevV ? (td / prevV) * 100 : null)}</small>` : '-'}</div></div>
+    <div class="pf-note muted">${hs.some((h) => isUSD(h.symbol)) ? (state.fx ? `미국 종목은 환율 ${fmtNum(state.fx, 1)}원으로 원화 환산해 합산` : '환율을 아직 못 받아 미국 종목은 합계에서 빠짐') : ''}</div>`;
+  box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
+    <th class="c-name">종목명<div class="s">보유 수량</div></th><th>총 수익<div class="s">평가손익</div></th><th>1주 가격<div class="s">평단가</div></th>
+    <th>평가금액<div class="s">원금</div></th><th>일간 수익<div class="s">오늘 손익</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead>
+    <tbody>${rows.join('')}</tbody></table></div>`;
+  hs.forEach((h) => loadExtras(h.symbol, false));
+  const f = $('.pf-edit', box);
+  if (f) {
+    f.querySelector('input').focus();
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const shares = Math.max(0, +f.shares.value || 0), avg = Math.max(0, +f.avg.value || 0);
+      setHoldings(holdings().map((h) => (h.symbol === f.dataset.sym ? { ...h, shares, avg } : h)));
+      homeState.editing = null;
+      paintPortfolio();
+    };
+    $('[data-cancel]', f).onclick = () => { homeState.editing = null; paintPortfolio(); };
   }
 }
-function paintFav(sym) {
-  const card = document.querySelector(`.fav-card[data-sym="${CSS.escape(sym)}"]`);
-  if (!card) return;
-  const pts = favCache.spark[sym]?.v;
-  if (pts) $('.fav-spark', card).innerHTML = sparkSvg(pts) + `<div class="fav-mo ${cls(pts[pts.length - 1] - pts[0])}">1개월 ${pct((pts[pts.length - 1] / pts[0] - 1) * 100, 1)}</div>`;
-  const fair = favCache.fair[sym]?.v;
-  const px = +card.dataset.px;
-  if (fair && px) {
-    const up = (fair / px - 1) * 100;
-    $('.fav-fair', card).innerHTML = `적정주가 ${money(fair, sym)} · <b class="${cls(up)}">${up >= 0 ? '상승여력' : '고평가'} ${pct(up, 0)}</b>`;
-  }
+
+function paintFavTable() {
+  const box = $('#fav-table');
+  if (!box) return;
+  const list = watchlist(), Q = homeState.Q;
+  $('#fav-sub').textContent = list.length ? `${list.length}종목 · 행 클릭=상세, ✕=삭제` : '';
+  if (!list.length) return (box.innerHTML = '<div class="muted home-empty">아직 즐겨찾기가 없습니다. 오른쪽 위 칸이나 상단 검색에서 ☆ 를 눌러 추가하세요.</div>');
+  box.innerHTML = `<div class="tbl-wrap home-tbl-wrap"><table class="home-tbl"><thead><tr>
+    <th class="c-name">종목명<div class="s">영문명</div></th><th>현재가<div class="s">${state.fx ? '원화 환산' : ''}</div></th><th>일간 등락<div class="s">1주당</div></th>
+    <th>적정주가<div class="s">현재가 대비</div></th><th class="c-info">정보</th><th class="c-chart">180일 가격 &amp; 거래량</th><th></th></tr></thead><tbody>
+    ${list.map((sym) => {
+      const q = Q[sym] || {}, px = q.regularMarketPrice;
+      return `<tr data-sym="${esc(sym)}">${nameCell(sym, q, esc(q.nameKo && q.name ? q.name : sym))}
+        ${cell(cur(px, sym), isUSD(sym) ? krwText(px) || '' : '')}
+        ${cell(arrow(q.regularMarketChange) + pct(q.regularMarketChangePercent), cur(q.regularMarketChange, sym, true), cls(q.regularMarketChange))}
+        <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="m muted">…</div><div class="s">계산 중</div></td>
+        ${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}"></td>
+        <td class="c-act"><span data-rm="${esc(sym)}" title="즐겨찾기에서 빼기">✕</span></td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  list.forEach((s) => loadExtras(s, true));
 }
+
+/** 홈 표 2개 갱신 (15초마다). 이름은 기존 호출부(toggleFav 등) 호환용 */
 async function renderFavs() {
-  const list = watchlist();
-  const grid = $('#fav-grid');
-  $('#fav-sub').textContent = list.length ? `${list.length}종목 · 15초마다 갱신 · 카드 클릭=상세, ✕=삭제` : '';
-  if (!list.length) return (grid.innerHTML = '<div class="muted" style="padding:16px">아직 즐겨찾기가 없습니다. 오른쪽 위 입력칸이나 상단 검색에서 ☆ 를 눌러 추가하세요.</div>');
-  let qs = [];
-  try { qs = await api('/api/quotes?symbols=' + encodeURIComponent(list.join(','))); } catch {}
-  grid.innerHTML = list
-    .map((sym, i) => {
-      const q = qs[i] || {};
-      const nm = q.nameKo || q.name || q.shortName || sym;
-      return `<div class="fav-card" data-sym="${esc(sym)}" data-px="${q.regularMarketPrice || ''}">
-        <span class="rm" data-rm="${esc(sym)}" title="즐겨찾기에서 빼기">✕</span>
-        <div class="fav-name">${isKR(sym) ? '🇰🇷' : '🇺🇸'} ${esc(nm)}</div>
-        <div class="fav-sym">${esc(sym)}${q.nameKo && q.name ? ' · ' + esc(q.name) : ''}</div>
-        <div class="fav-px">${money(q.regularMarketPrice, sym, true)}</div>
-        <div class="fav-ch ${cls(q.regularMarketChange)}">${q.regularMarketChange > 0 ? '▲' : q.regularMarketChange < 0 ? '▼' : ''} ${pct(q.regularMarketChangePercent)}</div>
-        <div class="fav-spark"><div class="spark"></div></div>
-        <div class="fav-fair muted">적정주가 계산 중…</div></div>`;
-    })
-    .join('');
-  $$('.fav-card', grid).forEach((c) => (c.onclick = (e) => {
-    if (e.target.dataset.rm) { e.stopPropagation(); return toggleFav(e.target.dataset.rm); }
-    openStock(c.dataset.sym);
-  }));
-  list.forEach((s) => { paintFav(s); loadFavExtras(s); });
+  if (homeState.editing) return; // 입력 중엔 다시 그리지 않음
+  const syms = [...new Set([...holdSyms(), ...watchlist()])];
+  if (syms.length) {
+    try {
+      const qs = await api('/api/quotes?symbols=' + encodeURIComponent(syms.join(',')));
+      syms.forEach((s, i) => (homeState.Q[s] = qs[i] || homeState.Q[s] || {}));
+    } catch {}
+  }
+  if (homeState.editing) return;
+  paintPortfolio();
+  paintFavTable();
+}
+function bindHomeTables() {
+  for (const id of ['#pf-table', '#fav-table']) {
+    $(id).onclick = (e) => {
+      if (e.target.closest('.edit-row')) return;
+      const d = e.target.dataset;
+      if (d.edit) { homeState.editing = d.edit; return paintPortfolio(); }
+      if (d.rm) {
+        if (id === '#fav-table') return toggleFav(d.rm);
+        if (!confirm(`${d.rm} 을(를) 보유 종목에서 뺄까요? (입력한 수량·평단가도 지워집니다)`)) return;
+        removeHolding(d.rm);
+        if (homeState.editing === d.rm) homeState.editing = null;
+        return paintPortfolio();
+      }
+      const tr = e.target.closest('tr[data-sym]');
+      if (tr) openStock(tr.dataset.sym);
+    };
+  }
 }
 
 // ---------- 홈: 지수 비교 ----------
@@ -1413,6 +1584,8 @@ TABS.darkpool = async (body, sym) => {
 function init() {
   bindSearch($('#search'), $('#search-results'), openStock, true);
   bindSearch($('#fav-input'), $('#fav-results'), (s) => { if (!watchlist().includes(s)) toggleFav(s); }, true);
+  bindSearch($('#pf-input'), $('#pf-results'), async (s) => { addHolding(s); homeState.editing = null; await renderFavs(); homeState.editing = s; paintPortfolio(); toast(`💼 보유 종목에 추가: ${s} — 수량·평단가를 입력하세요`); });
+  bindHomeTables();
   bindSearch($('#compare-input'), $('#compare-results'), addCompare);
   $('.logo').onclick = () => openHome();
   $$('#home-intervals button').forEach((b) => (b.onclick = () => openHome(b.dataset.i)));
@@ -1477,9 +1650,7 @@ function init() {
 
 // ---------- 🌡 시장 온도 (기관 투자자 관점 대시보드) ----------
 // 보유 종목: 즐겨찾기와 별도 목록 (3단계에서 지표와 연결된 경고에 사용)
-const HOLD_KEY = 'mystock.holdings';
-const holdings = () => JSON.parse(localStorage.getItem(HOLD_KEY) || '[]');
-const setHoldings = (l) => localStorage.setItem(HOLD_KEY, JSON.stringify(l));
+// (보유 종목 저장 함수 holdings/addHolding/removeHolding 은 홈 화면 코드에 있음)
 
 function macroCard(m) {
   const d = m.digits ?? 2;
@@ -1506,12 +1677,12 @@ function macroCard(m) {
 function renderHoldings() {
   const box = $('#hold-chips');
   if (!box) return;
-  const l = holdings();
+  const l = holdSyms();
   box.innerHTML = l.length
     ? l.map((s) => `<span class="hold-chip" data-sym="${esc(s)}">${esc(s)} <span class="rm" data-rm="${esc(s)}" title="빼기">✕</span></span>`).join('')
     : '<span class="muted">아직 없음 — 오른쪽 칸에서 종목을 검색해 추가하세요 (예: TQQQ)</span>';
   $$('.hold-chip', box).forEach((c) => (c.onclick = (e) => {
-    if (e.target.dataset.rm) { setHoldings(holdings().filter((s) => s !== e.target.dataset.rm)); return renderHoldings(); }
+    if (e.target.dataset.rm) { removeHolding(e.target.dataset.rm); return renderHoldings(); }
     openStock(c.dataset.sym);
   }));
   loadInsiders();
@@ -1521,7 +1692,7 @@ function renderHoldings() {
 async function loadInsiders() {
   const box = $('#hold-insiders');
   if (!box) return;
-  const l = holdings();
+  const l = holdSyms();
   if (!l.length) return (box.innerHTML = '');
   box.innerHTML = '<div class="loading">내부자 거래(SEC Form 4) 불러오는 중…</div>';
   try {
@@ -1555,12 +1726,12 @@ async function openMacro() {
   v.innerHTML = `<h1 style="margin-bottom:6px">🌡 시장 온도 <span class="muted" style="font-size:13px;font-weight:400">기관 투자자 관점 · 금리·유동성·신용·수급</span></h1>
     <div class="notice" style="margin:8px 0 12px">참고용 정보입니다. 매수·매도 추천이 아닙니다. 지표마다 발표 주기가 달라(일간·주간) 카드의 기준일을 함께 확인하세요.</div>
     <div class="card temp-card"><h2>시장 온도 점수</h2><div class="muted">3단계에서 표시 — 지표별 신호를 종합한 점수 1개</div></div>
-    <div class="card"><div class="fav-head"><h2>💼 내 보유 종목 <span class="muted">즐겨찾기와 별도 · 이 브라우저에 저장 · 3단계에서 지표와 연결된 경고 표시</span></h2>
+    <div class="card"><div class="fav-head"><h2>💼 내 보유 종목 <span class="muted">즐겨찾기와 별도 · 수량·평단가는 홈 화면에서 입력 · 3단계에서 지표와 연결된 경고 표시</span></h2>
       <div class="fav-add search"><input id="hold-input" type="text" placeholder="＋ 보유 종목 추가 (예: TQQQ)" autocomplete="off" /><div id="hold-results" class="dropdown hidden"></div></div></div>
       <div id="hold-chips" class="hold-chips"></div><div id="hold-insiders"></div></div>
     <div id="macro-grid" class="macro-grid"><div class="loading">지표 불러오는 중…</div></div>`;
   renderHoldings();
-  bindSearch($('#hold-input'), $('#hold-results'), (s) => { if (!holdings().includes(s)) setHoldings([...holdings(), s]); renderHoldings(); });
+  bindSearch($('#hold-input'), $('#hold-results'), (s) => { addHolding(s); renderHoldings(); });
   try {
     const d = await api('/api/macro');
     if (location.hash !== '#/macro') return;
