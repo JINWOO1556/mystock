@@ -92,7 +92,8 @@ public/                 index.html, style.css, app.js (바닐라 JS, 해시 라�
 | 옵션 | Yahoo → (차단 시) Nasdaq.com | 15분 지연, 미국만. Nasdaq 대체 시 IV 없음·가까운 만기 9개 |
 | 공매도 | FINRA Reg SHO + Yahoo 잔고 → (차단 시) Nasdaq 잔고 | 미국만. Nasdaq 대체 시 비율은 상장주식 기준. 한국은 KRX 로그인 필요로 미연동 |
 | 다크풀 | FINRA ATS 주간 | 2~4주 지연 공개. 한국은 제도 없음 |
-| 거시 지표(금리차·하이일드) | FRED API | 무료 키 필요(FRED_API_KEY). 일간, 하루 1회 갱신 |
+| 거시 지표(금리차·하이일드) | FRED API | 무료 키 필요(FRED_API_KEY). 일간, 하루 1회 갱신. **Render 클라우드에서는 접속 차단(타임아웃, IPv4도 동일)** → 내 PC에서만 됨 |
+| 국채 금리·10Y−2Y | 미 재무부 일간 수익률 곡선 CSV | 키 불필요, 클라우드 OK. FRED 실패 시 금리차 대체 (sources/treasury.js) |
 | VIX | Yahoo 차트 ^VIX | 1시간 캐시 |
 | SAVE(오선) | iOS 앱, 공개 API 없음 | 미연동. 앱 내부 API 무단 수집은 하지 않음 |
 

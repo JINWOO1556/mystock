@@ -1489,7 +1489,7 @@ function macroCard(m) {
   let status;
   if (m.error && m.value == null) status = `<div class="mc-err">⚠ ${m.noKey ? 'FRED API 키가 아직 없습니다 — 키를 등록하면 자동으로 채워집니다' : '불러오기 실패: ' + esc(m.error)}</div>`;
   else if (m.error) status = `<div class="mc-err">⚠ 업데이트 실패 (${day(m.failedAt)}) — 마지막 성공(${day(m.okAt)}) 값을 표시 중</div>`;
-  else status = `<div class="mc-src">기준일 ${esc(m.date || '-')} · 출처 ${esc(m.source)} · 갱신 ${day(m.okAt)}</div>`;
+  else status = `<div class="mc-src">기준일 ${esc(m.date || '-')} · 출처 ${esc(m.source)} · 갱신 ${day(m.okAt)}</div>${m.note ? `<div class="mc-src">ℹ ${esc(m.note)}</div>` : ''}`;
   return `<div class="mcard">
     <div class="mc-head"><span class="mc-group">${esc(m.group)}</span><b>${esc(m.name)}</b></div>
     <div class="mc-row"><div class="mc-val">${fmtV(m.value)}</div>

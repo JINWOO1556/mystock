@@ -5,6 +5,13 @@ const fs = require('fs');
 const path = require('path');
 const fred = require('./sources/fred');
 const yahoo = require('./sources/yahoo');
+const treasury = require('./sources/treasury');
+
+/** FRED 우선, 실패하면(클라우드 차단·키 없음) 대체 소스. 어느 쪽을 썼는지 기록 */
+const withFallback = (primary, primaryName, alt, altName) => async () => {
+  try { return { points: await primary(), source: primaryName }; }
+  catch (e) { return { points: await alt(), source: altName, note: 'FRED 대신 ' + altName + ' (' + (e.code === 'NO_KEY' ? '키 없음' : 'FRED 접속 실패') + ')' }; }
+};
 
 const DAY = 86400000;
 const FILE = path.join(__dirname, '..', 'data', 'macro.json');
@@ -13,7 +20,8 @@ const FILE = path.join(__dirname, '..', 'data', 'macro.json');
 const INDICATORS = [
   {
     id: 't10y2y', name: '장단기 금리차 (10년−2년)', unit: '%p', digits: 2, group: '금리',
-    source: 'FRED T10Y2Y', ttl: DAY, fetch: () => fred.series('T10Y2Y'),
+    source: 'FRED T10Y2Y', ttl: DAY,
+    fetch: withFallback(() => fred.series('T10Y2Y'), 'FRED T10Y2Y', () => treasury.series('10 Yr', '2 Yr'), '미 재무부 국채금리(10Y−2Y)'),
     why: '마이너스(역전)는 경기침체 선행 신호로 쓰여 왔고, 역전이 풀리며 다시 플러스로 가는 시점에 실제 침체가 온 경우가 많음',
   },
   {
@@ -55,8 +63,9 @@ async function refreshOne(ind) {
   const p = (async () => {
     const now = Date.now();
     try {
-      const points = await ind.fetch();
-      store[ind.id] = { points: points.slice(-260), okAt: now, attemptAt: now, error: null };
+      const r = await ind.fetch();
+      const points = Array.isArray(r) ? r : r.points;
+      store[ind.id] = { points: points.slice(-260), okAt: now, attemptAt: now, error: null, usedSource: Array.isArray(r) ? null : r.source, note: Array.isArray(r) ? null : r.note || null };
     } catch (e) {
       // 실패: 마지막 값은 그대로 두고 실패 표시. 실패 후엔 1시간 뒤 재시도
       store[ind.id] = { ...s, attemptAt: now - Math.max(0, ind.ttl - 3600000), error: e.message, failedAt: now, noKey: e.code === 'NO_KEY' };
@@ -79,7 +88,7 @@ async function dashboard() {
       const w = pts.length ? valueAgo(pts, 7) : null;
       const m = pts.length ? valueAgo(pts, 30) : null;
       return {
-        id: ind.id, name: ind.name, unit: ind.unit, digits: ind.digits, group: ind.group, source: ind.source, why: ind.why,
+        id: ind.id, name: ind.name, unit: ind.unit, digits: ind.digits, group: ind.group, source: s.usedSource || ind.source, note: s.note || null, why: ind.why,
         value: last?.value ?? null, date: last?.date ?? null,
         change1w: last && w != null ? last.value - w : null,
         change1m: last && m != null ? last.value - m : null,
