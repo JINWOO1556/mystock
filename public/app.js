@@ -1807,6 +1807,7 @@ function init() {
   bindSearch($('#fav-input'), $('#fav-results'), (s) => { if (!watchlist().includes(s)) toggleFav(s); }, true);
   bindSearch($('#pf-input'), $('#pf-results'), async (s) => { addHolding(s); homeState.editing = null; await renderFavs(); homeState.editing = s; paintPortfolio(); toast(`💼 보유 종목에 추가: ${s} — 수량·평단가를 입력하세요`); });
   bindHomeTables();
+  $('#pf-share').onclick = shareLists;
   bindSearch($('#compare-input'), $('#compare-results'), addCompare);
   $('.logo').onclick = () => openHome();
   $$('#home-intervals button').forEach((b) => (b.onclick = () => openHome(b.dataset.i)));
@@ -1976,8 +1977,37 @@ async function openMacro() {
 }
 
 // URL 해시 라우팅: #/stock/NVDA/valuation, #/theme/semi
+// ---------- 다른 기기로 옮기기 (보유 종목·즐겨찾기는 기기별 브라우저 저장이라 링크로 전달) ----------
+const b64e = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+async function shareLists() {
+  const data = { v: 1, h: holdings(), w: watchlist() };
+  if (!data.h.length && !data.w.length) return toast('옮길 보유 종목·즐겨찾기가 없습니다');
+  const link = `${location.origin}/#/import/${b64e(JSON.stringify(data))}`;
+  const msg = `MyStock 보유 종목 ${data.h.length}개 · 즐겨찾기 ${data.w.length}개 옮기기 링크`;
+  if (navigator.share) { try { await navigator.share({ title: 'MyStock', text: msg, url: link }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(link); toast('🔗 링크를 복사했습니다 — 다른 기기로 보내서 여세요 (카톡 나에게 보내기 등)'); }
+  catch { prompt('이 링크를 복사해서 다른 기기에서 여세요', link); }
+}
+function importLists(code) {
+  history.replaceState(null, '', '#/');
+  let d;
+  try { d = JSON.parse(b64d(code)); } catch { toast('옮기기 링크가 손상되었습니다'); return openHome(); }
+  const inH = Array.isArray(d.h) ? d.h.filter((x) => x && typeof x.symbol === 'string').map((x) => ({ symbol: x.symbol, shares: +x.shares || 0, avg: +x.avg || 0 })) : [];
+  const inW = Array.isArray(d.w) ? d.w.filter((s) => typeof s === 'string') : [];
+  if (!confirm(`보유 종목 ${inH.length}개(수량·평단가 포함), 즐겨찾기 ${inW.length}개를 이 기기로 가져올까요?\n\n이 기기에 이미 있는 목록과 합쳐집니다. 같은 종목은 링크의 수량·평단가로 바뀝니다.`)) return openHome();
+  const map = new Map(holdings().map((h) => [h.symbol, h]));
+  for (const h of inH) map.set(h.symbol, h);
+  setHoldings([...map.values()]);
+  setWatchlist([...new Set([...watchlist(), ...inW])]);
+  renderWatchlist();
+  toast(`✅ 가져오기 완료: 보유 종목 ${inH.length}개 · 즐겨찾기 ${inW.length}개`);
+  openHome();
+}
+
 function route() {
   const [, kind, id, tab] = decodeURIComponent(location.hash).split('/');
+  if (kind === 'import' && id) return importLists(location.hash.slice('#/import/'.length));
   if (kind === 'stock' && id) {
     if (tab && TABS[tab]) state.tab = tab;
     if (id !== state.symbol) openStock(id);

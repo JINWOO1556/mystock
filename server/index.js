@@ -664,13 +664,16 @@ button{width:100%;margin-top:12px;font-size:16px;font-weight:700;padding:12px;bo
 .err{color:#f04452;margin-top:10px;font-size:13px}</style></head><body>
 <form method="POST" action="/login"><h1>MyStock</h1><p>비밀번호를 입력하세요</p>
 <input type="password" name="password" autocomplete="current-password" autofocus required>
+<input type="hidden" name="h" id="h"><script>document.getElementById('h').value=location.hash</script>
 <button type="submit">들어가기</button>${err ? '<div class="err">비밀번호가 틀렸습니다</div>' : ''}</form></body></html>`;
 let loginFails = 0; // 연속 실패 시 응답을 늦춰 무차별 대입 방지
 async function handleLogin(req, res) {
   if (req.method !== 'POST') return send(res, 200, LOGIN_HTML(false), 'text/html; charset=utf-8');
   let raw = '';
-  for await (const c of req) { raw += c; if (raw.length > 4096) break; }
-  const pass = new URLSearchParams(raw).get('password') || '';
+  for await (const c of req) { raw += c; if (raw.length > 16384) break; }
+  const form = new URLSearchParams(raw);
+  const pass = form.get('password') || '';
+  const back = /^#\/[\w\-.%/~^=]{0,4000}$/.test(form.get('h') || '') ? form.get('h') : ''; // 원래 화면 (해시만 허용)
   if (!APP_PASSWORD || !sameText(pass, APP_PASSWORD)) {
     loginFails++;
     await new Promise((r) => setTimeout(r, Math.min(5000, 400 * loginFails)));
@@ -678,7 +681,7 @@ async function handleLogin(req, res) {
   }
   loginFails = 0;
   const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
-  res.writeHead(303, { Location: '/', 'Set-Cookie': `${COOKIE}=${SESSION}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${secure}`, 'Cache-Control': 'no-store' });
+  res.writeHead(303, { Location: '/' + back, 'Set-Cookie': `${COOKIE}=${SESSION}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${secure}`, 'Cache-Control': 'no-store' });
   res.end();
 }
 
