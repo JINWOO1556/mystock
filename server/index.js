@@ -721,4 +721,11 @@ const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 server.listen(PORT, HOST, () => {
   console.log(`MyStock 실행 중 → http://localhost:${PORT}${APP_PASSWORD ? ' (비밀번호 잠금 켜짐)' : ''}`);
   symbols.ensure().catch((e) => console.error('종목 목록 로드 실패', e.message));
+  // Render 무료 플랜은 15분간 외부 접속이 없으면 잠듦. GitHub 예약 작업은 실제로 1~2시간 간격으로 밀려서 부족
+  // → 클라우드(RENDER_EXTERNAL_URL 자동 설정)에서만 10분마다 자기 공개 주소 /healthz 호출해 깨어 있게 함
+  const selfUrl = process.env.RENDER_EXTERNAL_URL;
+  if (selfUrl && process.env.KEEP_AWAKE !== '0') {
+    setInterval(() => fetch(selfUrl + '/healthz', { signal: AbortSignal.timeout(30000) }).catch(() => {}), 10 * 60 * 1000);
+    console.log('잠들지 않기 켜짐 →', selfUrl);
+  }
 });
