@@ -48,7 +48,7 @@ function members(id, universe) {
       if (t.keywords.some((k) => text.includes(k))) { seen.add(u.symbol); list.push({ ...u, curated: false }); }
     }
   }
-  return { id: t.id, name: t.name, members: list };
+  return { id: t.id, name: t.name, icon: t.icon || '📁', desc: t.desc || '', members: list };
 }
 
 function isCurated(s) {
@@ -56,7 +56,7 @@ function isCurated(s) {
 }
 
 function list() {
-  return load().map((t) => ({ id: t.id, name: t.name, kr: t.members.KR.length, us: t.members.US.length }));
+  return load().map((t) => ({ id: t.id, name: t.name, icon: t.icon || '📁', desc: t.desc || '', kr: t.members.KR.length, us: t.members.US.length }));
 }
 
 module.exports = { themesOf, members, list, isCurated };

@@ -344,11 +344,6 @@ async function renderWatchlist() {
     openStock(li.dataset.sym);
   }));
 }
-async function renderThemes() {
-  const list = await api('/api/themes');
-  $('#themes').innerHTML = list.map((t) => `<li data-id="${t.id}"><span>${esc(t.name)}</span><span class="sub">KR ${t.kr} · US ${t.us}</span></li>`).join('');
-  $$('#themes li').forEach((li) => (li.onclick = () => openTheme(li.dataset.id)));
-}
 
 // ---------- 화면 전환 ----------
 function show(view) {
@@ -850,6 +845,80 @@ async function drawThemeCharts(t) {
   }
 }
 
+// ---------- 카테고리 (8차 디자인) ----------
+// 목록 화면(#/themes): 카드 그리드, 오늘 대표 종목 평균 등락률 순 / 상세 화면(#/theme/id): 요약 + 수익률 비교 차트 + 종목 순위 목록
+const themeSum = { v: null, at: 0 };
+async function loadThemeSummary(force) {
+  if (!force && themeSum.v && Date.now() - themeSum.at < 120000) return themeSum.v;
+  try { themeSum.v = await api('/api/themes/summary'); themeSum.at = Date.now(); } catch {}
+  return themeSum.v;
+}
+const chgPill = (v, d = 2) => `<span class="pill ${cls(v)}">${v == null ? '-' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`}</span>`;
+const AVATAR_COLORS = ['#3182f6', '#f04452', '#00a888', '#e76624', '#9887ef', '#e24d8b', '#0aac23', '#f5a524'];
+function avatar(name, sym) {
+  let h = 0;
+  for (const ch of sym) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const c = AVATAR_COLORS[h % AVATAR_COLORS.length];
+  const t = (name || sym).replace(/^\(주\)/, '').trim().charAt(0).toUpperCase();
+  return `<span class="avatar" style="background:${c}22;color:${c}">${esc(t)}</span>`;
+}
+// 상승(빨강)·하락(파랑) 비율 막대
+const upDownBar = (up, down) => {
+  const n = up + down || 1;
+  return `<div class="ud-bar"><i class="u" style="width:${(up / n) * 100}%"></i><i class="d" style="width:${(down / n) * 100}%"></i></div><div class="ud-txt"><span class="up">상승 ${up}</span><span class="down">하락 ${down}</span></div>`;
+};
+
+async function renderThemes() {
+  const ul = $('#themes');
+  const paint = (list, sum) => {
+    const S = new Map((sum || []).map((x) => [x.id, x]));
+    ul.innerHTML = `<li class="th-all" data-all="1"><span class="th-ic">🗂️</span><span class="th-nm">전체 카테고리</span><span class="sub">›</span></li>` + list.map((t) => {
+      const s = S.get(t.id);
+      return `<li data-id="${t.id}"><span class="th-ic">${t.icon || '📁'}</span><span class="th-nm">${esc(t.name)}</span><span class="sub ${s ? cls(s.avg) : ''}">${s?.avg != null ? pct(s.avg) : ''}</span></li>`;
+    }).join('');
+    $$('#themes li').forEach((li) => (li.onclick = () => (li.dataset.all ? openThemes() : openTheme(li.dataset.id))));
+    const cur = location.hash.split('/');
+    $$('#themes li').forEach((li) => li.classList.toggle('active', cur[1] === 'theme' ? li.dataset.id === cur[2] : cur[1] === 'themes' && !!li.dataset.all));
+  };
+  const list = await api('/api/themes');
+  paint(list, themeSum.v);
+  const sum = await loadThemeSummary();
+  paint(list, sum);
+}
+
+async function openThemes() {
+  clearTimers();
+  history.replaceState(null, '', '#/themes');
+  state.symbol = null;
+  show('theme-view');
+  $$('#themes li').forEach((li) => li.classList.toggle('active', !!li.dataset.all));
+  themeView.id = null;
+  const v = $('#theme-view');
+  const mode = localStorage.getItem('mystock.themes.mode') || 'avg';
+  v.innerHTML = `<div class="th-hub-head"><div><h1>카테고리</h1><div class="muted">오늘 많이 오른 순서 · 카테고리별 대표 종목의 평균 등락률</div></div>
+    <div class="btn-group" id="th-mode"><button data-m="avg">전체</button><button data-m="avgKR">🇰🇷 한국</button><button data-m="avgUS">🇺🇸 미국</button></div></div>
+    <div id="th-grid" class="th-grid"><div class="loading">카테고리 시세 계산 중…</div></div>`;
+  const paint = (m) => {
+    localStorage.setItem('mystock.themes.mode', m);
+    $$('#th-mode button', v).forEach((b) => b.classList.toggle('active', b.dataset.m === m));
+    const sum = themeSum.v || [];
+    const rows = [...sum].sort((a, b) => (b[m] ?? -999) - (a[m] ?? -999));
+    $('#th-grid', v).innerHTML = rows.map((t, i) => `<div class="th-card" data-id="${t.id}">
+      <div class="thc-top"><span class="thc-ic">${t.icon}</span><span class="thc-rank">${i + 1}</span></div>
+      <div class="thc-name">${esc(t.name)}</div><div class="thc-desc">${esc(t.desc)}</div>
+      <div class="thc-chg ${cls(t[m])}">${t[m] == null ? '<span class="muted">해당 종목 없음</span>' : `${t[m] > 0 ? '+' : ''}${t[m].toFixed(2)}%`}</div>
+      ${upDownBar(t.up, t.down)}
+      <div class="thc-top3">${t.top.map((x) => `<span>${esc(x.name.length > 9 ? x.name.slice(0, 9) + '…' : x.name)} <b class="${cls(x.ch)}">${pct(x.ch, 1)}</b></span>`).join('')}</div></div>`).join('') || '<div class="muted">불러오지 못했습니다</div>';
+    $$('.th-card', v).forEach((c) => (c.onclick = () => openTheme(c.dataset.id)));
+  };
+  $$('#th-mode button', v).forEach((b) => (b.onclick = () => paint(b.dataset.m)));
+  await loadThemeSummary();
+  if (location.hash !== '#/themes') return;
+  paint(mode);
+  renderThemes();
+  state.timers.push(setInterval(async () => { await loadThemeSummary(true); if (location.hash === '#/themes') paint(localStorage.getItem('mystock.themes.mode') || 'avg'); }, 120000));
+}
+
 async function openTheme(id) {
   clearTimers();
   history.replaceState(null, '', `#/theme/${id}`);
@@ -860,45 +929,82 @@ async function openTheme(id) {
   v.innerHTML = '<div class="loading">불러오는 중…</div>';
   themeView.id = id;
   themeView.lines = {};
-  let first = true;
+  const ls = { country: localStorage.getItem('mystock.theme.country') || 'ALL', sort: localStorage.getItem('mystock.theme.sort') || 'cap' };
+  let first = true, T = null;
+  const SORTS = { cap: ['시가총액순', (q) => q.marketCap || 0], up: ['상승률순', (q) => q.regularMarketChangePercent ?? -999], down: ['하락률순', (q) => -(q.regularMarketChangePercent ?? 999)], vol: ['거래량순', (q) => q.regularMarketVolume || 0] };
+  const paintList = () => {
+    const box = $('#th-list', v);
+    if (!box || !T) return;
+    $$('#th-cty button', v).forEach((b) => b.classList.toggle('active', b.dataset.c === ls.country));
+    $$('#th-sort button', v).forEach((b) => b.classList.toggle('active', b.dataset.s === ls.sort));
+    // 시가총액은 나라별 통화가 달라 원화로 맞춰 비교
+    const capKrw = (m) => (m.country === 'US' ? (m.quote?.marketCap || 0) * (state.fx || 1300) : m.quote?.marketCap || 0);
+    const key = ls.sort === 'cap' ? (m) => capKrw(m) : (m) => SORTS[ls.sort][1](m.quote || {});
+    const list = T.members.filter((m) => m.quote?.regularMarketPrice && (ls.country === 'ALL' || m.country === ls.country)).sort((a, b) => key(b) - key(a));
+    box.innerHTML = list.length ? list.map((m, i) => {
+      const q = m.quote || {};
+      const nm = q.nameKo || m.name;
+      return `<div class="srow" data-sym="${esc(m.symbol)}">
+        <span class="sr-rank">${i + 1}</span>${avatar(nm, m.symbol)}
+        <div class="sr-name"><div class="m">${esc(nm)}</div><div class="s">${m.country === 'KR' ? '🇰🇷' : '🇺🇸'} ${esc(m.code)} · ${esc(m.market)}${m.curated ? ' · <span class="tag">대표</span>' : ''}${ls.sort === 'vol' ? ` · 거래량 ${fmtBig(q.regularMarketVolume)}` : ls.sort === 'cap' ? ` · 시총 ${m.country === 'KR' ? fmtBig(q.marketCap, true) : '$' + fmtBig(q.marketCap)}` : ''}</div></div>
+        <div class="sr-px"><div class="m">${m.country === 'US' ? '$' + fmtPrice(q.regularMarketPrice, m.symbol) : fmtPrice(q.regularMarketPrice, m.symbol) + '원'}</div>${chgPill(q.regularMarketChangePercent)}</div>
+        <span class="fav-star sr-star" data-fav="${esc(m.symbol)}" title="즐겨찾기">${watchlist().includes(m.symbol) ? '★' : '☆'}</span></div>`;
+    }).join('') : '<div class="muted home-empty">이 나라에는 해당 종목이 없습니다</div>';
+  };
   const render = async () => {
     const t = await api('/api/theme?id=' + id);
-    const rows = (country) => t.members.filter((m) => m.country === country);
-    const table = (list, title) => `<div class="card"><h2>${title} <span class="muted">${list.length}종목</span></h2>
-      <div class="tbl-wrap"><table><thead><tr><th>종목</th><th>시장</th><th>현재가</th><th>등락률</th><th>거래량</th><th>시가총액</th><th>PER</th><th>구분</th></tr></thead><tbody>
-      ${list
-        .map((m) => {
-          const q = m.quote || {};
-          return `<tr class="clickable" data-sym="${esc(m.symbol)}"><td><span class="fav-star" data-fav="${esc(m.symbol)}" title="즐겨찾기">${watchlist().includes(m.symbol) ? '★' : '☆'}</span> <b>${withKo(m.name, q.nameKo)}</b> <span class="muted">${esc(m.code)}</span></td>
-          <td>${esc(m.market)}</td><td>${money(q.regularMarketPrice, m.symbol, true)}</td>
-          <td class="${cls(q.regularMarketChangePercent)}">${pct(q.regularMarketChangePercent)}</td>
-          <td>${fmtBig(q.regularMarketVolume)}</td><td>${m.country === 'KR' ? fmtBig(q.marketCap, true) : moneyBig(q.marketCap, m.symbol, true)}</td>
-          <td>${q.trailingPE ? q.trailingPE.toFixed(1) : '-'}</td><td class="muted">${m.curated ? '대표' : '업종자동'}</td></tr>`;
-        })
-        .join('')}</tbody></table></div></div>`;
     if (themeView.id !== id) return;
+    T = t;
+    const cur = t.members.filter((m) => m.curated && m.quote?.regularMarketChangePercent != null);
+    const avg = (a) => (a.length ? a.reduce((s, m) => s + m.quote.regularMarketChangePercent, 0) / a.length : null);
+    const aAll = avg(cur), aKR = avg(cur.filter((m) => m.country === 'KR')), aUS = avg(cur.filter((m) => m.country === 'US'));
+    const up = cur.filter((m) => m.quote.regularMarketChangePercent > 0).length, down = cur.filter((m) => m.quote.regularMarketChangePercent < 0).length;
+    const hasKR = t.members.some((m) => m.country === 'KR'), hasUS = t.members.some((m) => m.country === 'US');
     if (first) {
       first = false;
-      v.innerHTML = `<h1 style="margin-bottom:12px">${esc(t.name)}</h1>
-      <p class="muted">대표 종목은 server/themes.json 에서 편집할 수 있고, 한국 종목은 업종·주요제품 키워드로 자동 편입됩니다.</p>
-      <div class="card"><h2>한눈에 비교 <span class="muted">수익률 겹쳐보기 · 첫 봉 = 0%</span></h2>
-        <div class="chart-toolbar"><div class="btn-group" id="th-int"><button data-i="1d">일봉</button><button data-i="1wk">주봉</button><button data-i="1mo">월봉</button></div>
-        <span class="muted">일봉=1년 · 주봉=5년 · 월봉=10년 · 나라별 시가총액 상위 ${THEME_N}종목(대표 종목 우선) + <b style="color:#fff">흰 굵은 선 = 카테고리 평균</b>(동일 비중) · 아래 칩을 눌러 켜기/끄기</span></div>
-        <div class="two-col">
-          <div><h3>🇰🇷 한국</h3><div id="th-chart-KR" class="chart th-chart"></div><div id="th-leg-KR" class="legend"></div></div>
-          <div><h3>🇺🇸 미국</h3><div id="th-chart-US" class="chart th-chart"></div><div id="th-leg-US" class="legend"></div></div>
-        </div></div>
-      <div id="theme-tables"></div>`;
+      if (!hasKR && ls.country === 'KR') ls.country = 'ALL';
+      if (!hasUS && ls.country === 'US') ls.country = 'ALL';
+      themeView.chartCountry = hasKR ? (localStorage.getItem('mystock.theme.chart') === 'US' && hasUS ? 'US' : 'KR') : 'US';
+      v.innerHTML = `<a class="th-back" href="#/themes">‹ 전체 카테고리</a>
+      <div class="card th-hero">
+        <div class="thh-left"><span class="thh-ic">${t.icon}</span><div><h1>${esc(t.name)}</h1><div class="muted">${esc(t.desc)}</div></div></div>
+        <div class="thh-stats" id="thh-stats"></div>
+      </div>
+      <div class="card"><div class="th-sec-head"><h2>수익률 비교</h2>
+        <div class="th-ctl"><div class="btn-group" id="th-cc">${hasKR ? '<button data-c="KR">🇰🇷 한국</button>' : ''}${hasUS ? '<button data-c="US">🇺🇸 미국</button>' : ''}</div>
+        <div class="btn-group" id="th-int"><button data-i="1d">1년</button><button data-i="1wk">5년</button><button data-i="1mo">10년</button></div></div></div>
+        <div class="muted th-note">시가총액 상위 ${THEME_N}종목(대표 종목 우선) · 흰 굵은 선 = 카테고리 평균 · 아래 이름을 눌러 켜기/끄기</div>
+        <div class="th-cbox" data-c="KR"><div id="th-chart-KR" class="chart th-chart"></div><div id="th-leg-KR" class="legend"></div></div>
+        <div class="th-cbox" data-c="US"><div id="th-chart-US" class="chart th-chart"></div><div id="th-leg-US" class="legend"></div></div>
+      </div>
+      <div class="card"><div class="th-sec-head"><h2>종목 <span class="muted" id="th-count"></span></h2>
+        <div class="th-ctl"><div class="btn-group" id="th-cty"><button data-c="ALL">전체</button>${hasKR ? '<button data-c="KR">한국</button>' : ''}${hasUS ? '<button data-c="US">미국</button>' : ''}</div>
+        <div class="btn-group" id="th-sort">${Object.entries(SORTS).map(([k, [l]]) => `<button data-s="${k}">${l}</button>`).join('')}</div></div></div>
+        <div id="th-list" class="slist"></div>
+        <div class="muted th-note" style="margin-top:12px">대표 종목은 server/themes.json 에서 편집 · 한국 종목은 업종·주요제품 키워드로 자동 편입</div></div>`;
+      const showCountry = (c) => {
+        themeView.chartCountry = c;
+        localStorage.setItem('mystock.theme.chart', c);
+        $$('#th-cc button', v).forEach((b) => b.classList.toggle('active', b.dataset.c === c));
+        $$('.th-cbox', v).forEach((b) => b.classList.toggle('hidden', b.dataset.c !== c));
+        setTimeout(() => themeView.charts[c]?.timeScale().fitContent(), 50);
+      };
+      $$('#th-cc button', v).forEach((b) => (b.onclick = () => showCountry(b.dataset.c)));
+      showCountry(themeView.chartCountry);
       $$('#th-int button', v).forEach((b) => (b.onclick = () => { themeView.interval = b.dataset.i; drawThemeCharts(t); }));
+      $$('#th-cty button', v).forEach((b) => (b.onclick = () => { ls.country = b.dataset.c; localStorage.setItem('mystock.theme.country', ls.country); paintList(); }));
+      $$('#th-sort button', v).forEach((b) => (b.onclick = () => { ls.sort = b.dataset.s; localStorage.setItem('mystock.theme.sort', ls.sort); paintList(); }));
+      $('#th-list', v).onclick = (e) => {
+        if (e.target.dataset.fav) { toggleFav(e.target.dataset.fav); e.target.textContent = watchlist().includes(e.target.dataset.fav) ? '★' : '☆'; return; }
+        const r = e.target.closest('.srow');
+        if (r) openStock(r.dataset.sym);
+      };
       drawThemeCharts(t);
     }
-    const tb = $('#theme-tables', v);
-    if (!tb) return;
-    tb.innerHTML = `${table(rows('KR'), '🇰🇷 한국')}${table(rows('US'), '🇺🇸 미국')}`;
-    $$('tr[data-sym]', tb).forEach((tr) => (tr.onclick = (e) => {
-      if (e.target.dataset.fav) { e.stopPropagation(); toggleFav(e.target.dataset.fav); e.target.textContent = watchlist().includes(e.target.dataset.fav) ? '★' : '☆'; return; }
-      openStock(tr.dataset.sym);
-    }));
+    const stat = (label, val) => `<div class="thh-stat"><div class="l">${label}</div><div class="v ${cls(val)}">${val == null ? '-' : `${val > 0 ? '+' : ''}${val.toFixed(2)}%`}</div></div>`;
+    $('#thh-stats', v).innerHTML = `${stat('오늘 평균', aAll)}${hasKR ? stat('🇰🇷 한국', aKR) : ''}${hasUS ? stat('🇺🇸 미국', aUS) : ''}<div class="thh-ud">${upDownBar(up, down)}<div class="muted thh-cap">대표 종목 ${cur.length}개 기준</div></div>`;
+    $('#th-count', v).textContent = `${t.members.filter((m) => m.quote?.regularMarketPrice).length}개`;
+    paintList();
   };
   await render();
   state.timers.push(setInterval(render, 30000));
@@ -2013,6 +2119,7 @@ function route() {
     if (id !== state.symbol) openStock(id);
     else if (tab && tab !== state.tab) openTab(tab);
   } else if (kind === 'theme' && id) openTheme(id);
+  else if (kind === 'themes') openThemes();
   else if (kind === 'macro') openMacro();
   else openHome();
 }

@@ -560,6 +560,33 @@ async function themeDetail(id) {
   return t;
 }
 
+/** 카테고리 목록 화면용: 대표 종목(큐레이션)으로 오늘 평균 등락률·상승/하락 수·많이 오른 종목 (2분 캐시) */
+let themeSumCache = null;
+async function themeSummary() {
+  if (themeSumCache && Date.now() - themeSumCache.t < 120000) return themeSumCache.v;
+  const uni = await symbols.all();
+  const list = themes.list().map((t) => ({ ...t, members: themes.members(t.id, uni).members.filter((m) => m.curated) }));
+  const syms = [...new Set(list.flatMap((t) => t.members.map((m) => m.symbol)))];
+  const Q = new Map();
+  for (let i = 0; i < syms.length; i += 25) { // 25개씩 나눠 받기 (대체 소스에 한꺼번에 몰리지 않게)
+    const chunk = syms.slice(i, i + 25);
+    (await quoteMany(chunk)).forEach((q, k) => Q.set(chunk[k], q));
+  }
+  const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+  const v = list.map((t) => {
+    const rows = t.members.map((m) => ({ symbol: m.symbol, country: m.country, name: Q.get(m.symbol)?.nameKo || m.name, ch: Q.get(m.symbol)?.regularMarketChangePercent })).filter((r) => r.ch != null && isFinite(r.ch));
+    const by = (c) => rows.filter((r) => r.country === c).map((r) => r.ch);
+    return {
+      id: t.id, name: t.name, icon: t.icon, desc: t.desc, kr: t.kr, us: t.us,
+      avg: avg(rows.map((r) => r.ch)), avgKR: avg(by('KR')), avgUS: avg(by('US')),
+      up: rows.filter((r) => r.ch > 0).length, down: rows.filter((r) => r.ch < 0).length,
+      top: [...rows].sort((a, b) => b.ch - a.ch).slice(0, 3),
+    };
+  });
+  themeSumCache = { t: Date.now(), v };
+  return v;
+}
+
 // ---------------- HTTP ----------------
 const routes = {
   '/api/search': async (q) => {
@@ -595,6 +622,7 @@ const routes = {
   '/api/darkpool': async (q) => { const o = await darkpoolFor(q.get('symbol')); if (o && !o.unsupported) { try { o.opinion = sentiment.darkpool(o); } catch {} } return o; },
   '/api/flow': (q) => flowFor(q.get('symbol')),
   '/api/themes': () => themes.list(),
+  '/api/themes/summary': () => themeSummary(),
   '/api/macro': () => macro.dashboard(),
   '/api/macro/insiders': (q) => macro.insiders((q.get('symbols') || '').split(',').map((s) => s.trim()).filter(Boolean)),
   '/api/theme': (q) => themeDetail(q.get('id')),
