@@ -196,10 +196,10 @@ function makeChart(el, opts = {}) {
   el.innerHTML = '';
   return LC.createChart(el, {
     autoSize: true,
-    layout: { background: { color: 'transparent' }, textColor: '#8a93a6', fontSize: 11 },
-    grid: { vertLines: { color: '#1c2230' }, horzLines: { color: '#1c2230' } },
-    rightPriceScale: { borderColor: '#252d3d' },
-    timeScale: { borderColor: '#252d3d', rightOffset: 4 },
+    layout: { background: { color: 'transparent' }, textColor: '#8b8d96', fontSize: 11, fontFamily: "'Pretendard Variable', Pretendard, -apple-system, 'Malgun Gothic', sans-serif" },
+    grid: { vertLines: { color: 'rgba(255,255,255,0.035)' }, horzLines: { color: 'rgba(255,255,255,0.035)' } },
+    rightPriceScale: { borderColor: 'rgba(255,255,255,0.06)' },
+    timeScale: { borderColor: 'rgba(255,255,255,0.06)', rightOffset: 4 },
     crosshair: { mode: LC.CrosshairMode.Normal },
     localization: { locale: 'ko-KR' },
     ...opts,
@@ -1005,7 +1005,7 @@ async function loadChart(keepRange = false) {
   const intraday = interval === '5m';
   const krw = /\.(KS|KQ)$/.test(sym);
   if (state.chart) state.chart.remove();
-  const chart = (state.chart = makeChart(el, { timeScale: { borderColor: '#252d3d', timeVisible: intraday, secondsVisible: false, rightOffset: 4 } }));
+  const chart = (state.chart = makeChart(el, { timeScale: { borderColor: 'rgba(255,255,255,0.06)', timeVisible: intraday, secondsVisible: false, rightOffset: 4 } }));
   state.series = {};
   const pf = { type: 'price', precision: krw ? 0 : 2, minMove: krw ? 1 : 0.01 };
   const comparing = state.compare.length > 0;
@@ -1764,7 +1764,7 @@ TABS.short = async (body, sym) => {
   chart.addSeries(LC.HistogramSeries, { color: '#3a4a6a', priceFormat: { type: 'volume' } }).setData(s.daily.map((d) => ({ time: d.date, value: d.offExchange })));
   chart.addSeries(LC.HistogramSeries, { color: UP, priceFormat: { type: 'volume' } }).setData(s.daily.map((d) => ({ time: d.date, value: d.short })));
   const r = chart.addSeries(LC.LineSeries, { color: '#f5b400', priceScaleId: 'left', lineWidth: 2, priceFormat: { type: 'percent' } });
-  chart.priceScale('left').applyOptions({ visible: true, borderColor: '#252d3d' });
+  chart.priceScale('left').applyOptions({ visible: true, borderColor: 'rgba(255,255,255,0.06)' });
   r.setData(s.daily.map((d) => ({ time: d.date, value: d.shortRatio * 100 })));
   chart.timeScale().fitContent();
 };
