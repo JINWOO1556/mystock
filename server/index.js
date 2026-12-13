@@ -1,4 +1,4 @@
-// MyStock 로컬 서버 — http://localhost:3000
+// JINstock 로컬 서버 — http://localhost:3000
 // .env 파일(키=값)이 있으면 환경변수로 읽음 (API 키는 코드에 쓰지 않음. .env 는 GitHub에 안 올라감)
 try {
   for (const line of require('fs').readFileSync(require('path').join(__dirname, '..', '.env'), 'utf8').split(/\r?\n/)) {
@@ -753,14 +753,14 @@ function authorized(req) {
   return !!m && sameText(Buffer.from(m[1], 'base64').toString('utf8').split(':').slice(1).join(':'), APP_PASSWORD);
 }
 const LOGIN_HTML = (err) => `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#141922"><title>MyStock 로그인</title><link rel="icon" href="/icon.svg">
+<meta name="theme-color" content="#141922"><title>JINstock 로그인</title><link rel="icon" href="/icon.svg">
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1016;color:#e3e7ef;font:15px -apple-system,'Segoe UI','Malgun Gothic',sans-serif}
 form{width:min(320px,86vw);background:#141922;border:1px solid #252d3d;border-radius:14px;padding:28px 22px;text-align:center}
 h1{color:#f5b400;margin:0 0 6px;font-size:24px}p{color:#8a93a6;margin:0 0 18px;font-size:13px}
 input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:8px;border:1px solid #3a4356;background:#1a2030;color:#e3e7ef}
 button{width:100%;margin-top:12px;font-size:16px;font-weight:700;padding:12px;border:0;border-radius:8px;background:#f5b400;color:#000}
 .err{color:#f04452;margin-top:10px;font-size:13px}</style></head><body>
-<form method="POST" action="/login"><h1>MyStock</h1><p>비밀번호를 입력하세요</p>
+<form method="POST" action="/login"><h1>JINstock</h1><p>비밀번호를 입력하세요</p>
 <input type="password" name="password" autocomplete="current-password" autofocus required>
 <input type="hidden" name="h" id="h"><script>document.getElementById('h').value=location.hash</script>
 <button type="submit">들어가기</button>${err ? '<div class="err">비밀번호가 틀렸습니다</div>' : ''}</form></body></html>`;
@@ -820,7 +820,7 @@ const server = http.createServer(async (req, res) => {
 // 내 PC: 127.0.0.1 (나만 접속) · 클라우드(PORT 환경변수 있음): 0.0.0.0
 const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 server.listen(PORT, HOST, () => {
-  console.log(`MyStock 실행 중 → http://localhost:${PORT}${APP_PASSWORD ? ' (비밀번호 잠금 켜짐)' : ''}`);
+  console.log(`JINstock 실행 중 → http://localhost:${PORT}${APP_PASSWORD ? ' (비밀번호 잠금 켜짐)' : ''}`);
   symbols.ensure().catch((e) => console.error('종목 목록 로드 실패', e.message));
   // Render 무료 플랜은 15분간 외부 접속이 없으면 잠듦. GitHub 예약 작업은 실제로 1~2시간 간격으로 밀려서 부족
   // → 클라우드(RENDER_EXTERNAL_URL 자동 설정)에서만 10분마다 자기 공개 주소 /healthz 호출해 깨어 있게 함

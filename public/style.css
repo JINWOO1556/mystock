@@ -712,3 +712,23 @@ tr.itm td { background: rgba(255, 255, 255, .025); }
   .rk-two { grid-template-columns: 1fr; }
   .rk-row { grid-template-columns: 18px 20px minmax(0,1fr) 22% 84px; gap: 6px; padding: 7px 2px; font-size: 14px; }
 }
+
+/* 10차: 로고 JINstock, 보유 금액 변동 */
+.logo::first-letter { color: inherit; }
+.logo b { color: var(--blue); font-weight: 800; }
+.pf-hist { margin-top: 18px; }
+.pf-hist:empty { display: none; }
+.ph-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ph-head h3 { margin: 0; font-size: 16px; }
+.ph-sum { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 10px; }
+.ph-sum .v.small { font-size: 16px; }
+.ph-cap { font-size: 12px; color: var(--muted, #9aa0aa); margin: 6px 0 2px; }
+.ph-svg { width: 100%; height: 110px; display: block; }
+.ph-svg.ph-bars { height: 64px; }
+.ph-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted, #9aa0aa); margin-top: 2px; }
+.ph-tbl { margin-top: 8px; }
+.ph-tbl summary { cursor: pointer; font-size: 13px; color: var(--muted, #9aa0aa); }
+.ph-tbl .mini-tbl { width: 100%; max-width: 560px; margin-top: 6px; border-collapse: collapse; font-size: 13px; }
+.ph-tbl .mini-tbl th, .ph-tbl .mini-tbl td { padding: 5px 8px; text-align: right; }
+.ph-tbl .mini-tbl th:first-child, .ph-tbl .mini-tbl td:first-child { text-align: left; }
+@media (max-width: 760px) { .ph-sum { gap: 14px; } .ph-svg { height: 90px; } }

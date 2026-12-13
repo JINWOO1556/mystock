@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#17171c" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="MyStock" />
+  <meta name="apple-mobile-web-app-title" content="JINstock" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icon.svg" />
-  <title>MyStock</title>
+  <title>JINstock</title>
   <!-- Pretendard: 무료 공개(OFL) 한글 글꼴. 못 받으면 시스템 글꼴로 표시 -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
@@ -19,7 +19,7 @@
 <body>
   <header class="topbar">
     <button id="menu-btn" class="menu-btn" aria-label="메뉴">☰</button>
-    <div class="logo">MyStock</div>
+    <div class="logo"><b>JIN</b>stock</div>
     <div class="search">
       <input id="search" type="text" placeholder="종목명 · 코드 · 티커 검색 (예: 삼성전자, 005930, NVDA)" autocomplete="off" />
       <div id="search-results" class="dropdown hidden"></div>
@@ -93,6 +93,7 @@
             </div>
             <span class="muted" style="font-size:11px">MA<span class="tr">(이동평균선)</span></span>
             <button id="toggle-trend" class="toggle">추세선</button>
+            <button id="toggle-bb" class="toggle" title="20봉 이동평균 ± 표준편차×2">볼린저</button>
             <button id="toggle-obos" class="toggle" title="RSI(14) 70 이상 과매수 ▲빨강, 30 이하 과매도 ▼파랑">과매수·매도</button>
             <button id="toggle-vp" class="toggle" title="가격대별 거래량 (화면에 보이는 구간 기준)">매물대</button>
             <button id="toggle-fair" class="toggle">적정주가 선</button>
@@ -132,6 +133,7 @@
           </div>
           <div id="pf-sum" class="pf-sum"></div>
           <div id="pf-table"></div>
+          <div id="pf-hist" class="pf-hist"></div>
         </div>
         <div class="card home-card">
           <div class="fav-head">
@@ -149,6 +151,7 @@
               <button data-i="1mo">월봉</button>
             </div>
             <button id="home-trend" class="toggle">추세선</button>
+            <button id="home-bb" class="toggle" title="20봉 이동평균 ± 표준편차×2">볼린저</button>
             <span class="muted">일봉=최근 1년 · 주봉=5년 · 월봉=10년 수익률 비교. 상단 지수 띠를 클릭하면 단독 차트.</span>
           </div>
           <div id="home-chart" class="chart"></div>

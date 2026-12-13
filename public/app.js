@@ -1,4 +1,4 @@
-/* MyStock 프론트엔드 */
+/* JINstock 프론트엔드 */
 const LC = LightweightCharts;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -208,6 +208,33 @@ function drawTrend(chart, pts, interval, { color = '#e3e7ef', pf, swing = true, 
   return made;
 }
 const TA_COLOR = { ang: '#e599f7', sup: '#3ddc84', res: '#ff8c42' };
+// ---------- 볼린저 밴드: 20봉 이동평균 ± 표준편차×2 (BB 에서 수정) ----------
+const BB = { n: 20, k: 2, color: '#74c0fc' };
+function bollinger(pts, n = BB.n, k = BB.k) {
+  const v = pts.map((p) => p.close ?? p.value);
+  const mid = [], up = [], dn = [];
+  for (let i = n - 1; i < v.length; i++) {
+    const w = v.slice(i - n + 1, i + 1);
+    const m = w.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(w.reduce((a, b) => a + (b - m) ** 2, 0) / n);
+    const t = pts[i].time;
+    mid.push({ time: t, value: m }); up.push({ time: t, value: m + k * sd }); dn.push({ time: t, value: m - k * sd });
+  }
+  return { mid, up, dn };
+}
+/** 볼린저 밴드 선 3개(상단·중심·하단) 추가 → 시리즈 배열 반환 */
+function drawBoll(chart, pts, { color = BB.color, pf } = {}) {
+  const b = bollinger(pts);
+  if (!b.mid.length) return [];
+  const opt = (extra) => ({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...(pf ? { priceFormat: pf } : {}), ...extra });
+  const out = [
+    chart.addSeries(LC.LineSeries, opt({ color: color + 'cc' })),
+    chart.addSeries(LC.LineSeries, opt({ color: color + '88', lineStyle: LC.LineStyle.Dotted })),
+    chart.addSeries(LC.LineSeries, opt({ color: color + 'cc' })),
+  ];
+  out[0].setData(b.up); out[1].setData(b.mid); out[2].setData(b.dn);
+  return out;
+}
 // ---------- 과매수·과매도 (RSI) ----------
 const OBOS = { n: 14, hi: 70, lo: 30 };
 function rsiValues(closes, n = OBOS.n) {
@@ -303,6 +330,7 @@ const state = {
   showFair: true,
   showTrend: localStorage.getItem('mystock.trend.main') !== '0',
   showObos: localStorage.getItem('mystock.obos.main') !== '0',
+  showBB: localStorage.getItem('mystock.bb.main') === '1',
   showVP: localStorage.getItem('mystock.vp.main') !== '0', // 매물대 (기본 켜짐)
   fx: null,
   compare: [],
@@ -592,11 +620,97 @@ const cell = (main, sub, cl = '') => `<td class="num ${cl}"><div class="m">${mai
 const nameCell = (sym, q, sub) => `<td class="c-name"><div class="m">${esc(q.nameKo || q.name || q.shortName || sym)}</div><div class="s">${sub}</div></td>`;
 const infoCell = (sym) => `<td class="c-info"><span class="tk">${flag(sym)} ${esc(shortCode(sym))}</span></td>`;
 
+// ---------- 보유 금액 변동: 지금 보유 수량을 과거 종가에 곱한 원화 평가금액 추이 ----------
+// 일별 = 최근 30거래일, 주별 = 52주, 월별 = 36개월, 연별 = 10년(각 해 마지막 월말). 미국 종목은 그 시점 원/달러 환율로 환산
+const PF_HIST = {
+  d: { label: '일별', interval: '1d', range: '6mo', take: 30, unit: '전일' },
+  w: { label: '주별', interval: '1wk', range: '2y', take: 52, unit: '전주' },
+  m: { label: '월별', interval: '1mo', range: '5y', take: 36, unit: '전월' },
+  y: { label: '연별', interval: '1mo', range: '10y', take: 10, unit: '전년', year: true },
+};
+const pfHist = { p: localStorage.getItem('mystock.pfhist') || 'd', cache: {}, sig: '' };
+async function pfChart(sym, P) {
+  const key = `${sym}|${P.interval}|${P.range}`, c = pfHist.cache[key];
+  if (c && Date.now() - c.t < 600000) return c.v;
+  const v = await api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=${P.interval}&range=${P.range}`).then((r) => r.candles.filter((x) => x.close != null)).catch(() => null);
+  pfHist.cache[key] = { t: Date.now(), v };
+  return v;
+}
+async function loadPfHist() {
+  const box = $('#pf-hist');
+  if (!box) return;
+  const hs = holdings().filter((h) => h.shares > 0);
+  if (!hs.length) return (box.innerHTML = '');
+  const p = pfHist.p, P = PF_HIST[p];
+  const head = `<div class="ph-head"><h3>📈 보유 금액 변동</h3><div class="btn-group" id="ph-p">${Object.entries(PF_HIST).map(([k, x]) => `<button data-k="${k}" class="${k === p ? 'active' : ''}">${x.label}</button>`).join('')}</div></div>`;
+  if (!box.innerHTML) box.innerHTML = head + '<div class="loading">계산 중…</div>';
+  const needFx = hs.some((h) => isUSD(h.symbol));
+  const [series, fx] = await Promise.all([Promise.all(hs.map((h) => pfChart(h.symbol, P))), needFx ? pfChart('KRW=X', P) : null]);
+  if (pfHist.p !== p) return;
+  // 같은 주·같은 달은 한 칸으로 (한국·미국 봉 날짜가 달라도, 이번 주 진행 중인 봉 날짜가 달라도 합쳐지게)
+  const monday = (d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+  const key = (t) => { const d = String(t).slice(0, 10); return P.interval === '1wk' ? monday(d) : P.interval === '1mo' ? d.slice(0, 7) + '-01' : d; };
+  const dates = [...new Set(series.flatMap((c) => (c || []).map((x) => key(x.time))))].sort();
+  const maps = series.map((c) => new Map((c || []).map((x) => [key(x.time), x.close])));
+  const fxMap = new Map((fx || []).map((x) => [key(x.time), x.close]));
+  const missing = hs.filter((h, i) => !series[i]?.length).map((h) => shortCode(h.symbol));
+  const last = hs.map(() => null);
+  let lastFx = null;
+  let pts = [];
+  for (const d of dates) {
+    maps.forEach((m, i) => { if (m.has(d)) last[i] = m.get(d); });
+    if (fxMap.has(d)) lastFx = fxMap.get(d);
+    if (last.some((v, i) => v == null && series[i]?.length)) continue; // 모든 종목 데이터가 시작된 뒤부터
+    const rate = lastFx || state.fx;
+    let v = 0;
+    hs.forEach((h, i) => { if (last[i] != null) v += last[i] * h.shares * (isUSD(h.symbol) ? rate || 0 : 1); });
+    pts.push({ d, v });
+  }
+  if (P.year) { const by = new Map(); pts.forEach((x) => by.set(x.d.slice(0, 4), x)); pts = [...by.entries()].map(([y, x]) => ({ d: y, v: x.v })); }
+  pts = pts.slice(-(P.take + 1));
+  if (pts.length < 2) { box.innerHTML = head + '<div class="muted">기간 데이터가 부족합니다</div>'; return bindPh(box); }
+  const rows = pts.slice(1).map((x, i) => ({ ...x, ch: x.v - pts[i].v, pc: pts[i].v ? ((x.v - pts[i].v) / pts[i].v) * 100 : null }));
+  const lab = (d) => (P.year ? d + '년' : p === 'm' ? d.slice(0, 7).replace('-', '.') : d.slice(5).replace('-', '/') + (p === 'w' ? ' 주' : ''));
+  const first = pts[0].v, now = pts[pts.length - 1].v, tot = now - first, lastRow = rows[rows.length - 1];
+  // 위: 평가금액 선 / 아래: 기간별 변동 막대 (축 하나씩, 이중축 없음)
+  const W = 600, H1 = 110, H2 = 64, n = pts.length;
+  const vs = pts.map((x) => x.v), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+  const X = (i) => ((i + 0.5) * W) / n;
+  const Y = (v) => 6 + (1 - (v - lo) / span) * (H1 - 12);
+  const line = pts.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(x.v).toFixed(1)}`).join('');
+  const area = line + `L${X(n - 1).toFixed(1)} ${H1}L${X(0).toFixed(1)} ${H1}Z`;
+  const col = tot >= 0 ? UP : DOWN;
+  const hitsV = pts.map((x, i) => `<rect x="${(X(i) - W / n / 2).toFixed(1)}" y="0" width="${(W / n).toFixed(1)}" height="${H1}" fill="transparent" data-tip="${esc(`${lab(x.d)} · 평가금액 ${won(x.v)}`)}"/>`).join('');
+  const mx = Math.max(...rows.map((r) => Math.abs(r.ch))) || 1, bw = W / n;
+  const bars = rows.map((r, j) => {
+    const i = j + 1, h = Math.max(1, (Math.abs(r.ch) / mx) * (H2 / 2 - 2)), y = r.ch >= 0 ? H2 / 2 - h : H2 / 2;
+    return `<rect x="${(X(i) - bw * 0.35).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${r.ch >= 0 ? UP : DOWN}"/><rect x="${(X(i) - bw / 2).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H2}" fill="transparent" data-tip="${esc(`${lab(r.d)} · ${P.unit} 대비 ${won(r.ch, true)} (${pct(r.pc)})`)}"/>`;
+  }).join('');
+  box.innerHTML = head + `<div class="ph-sum">
+      <div class="pf-stat"><div class="l">최근 ${P.label.replace('별', '')} 변동 (${lab(lastRow.d)})</div><div class="v ${cls(lastRow.ch)}">${won(lastRow.ch, true)} <small>${arrow(lastRow.ch)}${pct(lastRow.pc)}</small></div></div>
+      <div class="pf-stat"><div class="l">${lab(pts[0].d)} → 지금 (${rows.length}${P.year ? '년' : p === 'd' ? '거래일' : p === 'w' ? '주' : '개월'})</div><div class="v ${cls(tot)}">${won(tot, true)} <small>${arrow(tot)}${pct((tot / first) * 100)}</small></div></div>
+      <div class="pf-stat"><div class="l">기간 최고 / 최저</div><div class="v small">${won(hi)} <small>/ ${won(lo)}</small></div></div></div>
+    <div class="ph-cap">평가금액</div>
+    <svg class="ph-svg" viewBox="0 0 ${W} ${H1}" preserveAspectRatio="none"><path d="${area}" fill="${col}" opacity=".08"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>${hitsV}</svg>
+    <div class="ph-cap">${P.label} 변동 <span class="muted">(빨강 증가 · 파랑 감소)</span></div>
+    <svg class="ph-svg ph-bars" viewBox="0 0 ${W} ${H2}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H2 / 2}" y2="${H2 / 2}" stroke="rgba(255,255,255,.15)" vector-effect="non-scaling-stroke"/>${bars}</svg>
+    <div class="ph-axis"><span>${lab(pts[0].d)}</span><span>${lab(pts[n - 1].d)}</span></div>
+    <details class="ph-tbl"><summary>${P.label} 표 보기</summary><table class="mini-tbl"><thead><tr><th>기간</th><th>평가금액</th><th>${P.unit} 대비</th><th>%</th></tr></thead><tbody>
+      ${rows.slice().reverse().map((r) => `<tr><td>${lab(r.d)}</td><td class="num">${won(r.v)}</td><td class="num ${cls(r.ch)}">${won(r.ch, true)}</td><td class="num ${cls(r.ch)}">${pct(r.pc)}</td></tr>`).join('')}</tbody></table></details>
+    <div class="mc-src">지금 보유 수량을 그 기간에도 들고 있었다고 가정한 원화 평가금액입니다 (매수·매도 기록이 없어 실제 계좌 손익과 다를 수 있음). 미국 종목은 각 시점 원/달러 환율로 환산${missing.length ? ` · 차트를 못 받은 종목 제외: ${esc(missing.join(', '))}` : ''}</div>`;
+  bindPh(box);
+}
+function bindPh(box) {
+  $$('#ph-p button', box).forEach((b) => (b.onclick = () => { pfHist.p = b.dataset.k; localStorage.setItem('mystock.pfhist', b.dataset.k); box.innerHTML = ''; loadPfHist(); }));
+}
+
 function paintPortfolio() {
   const box = $('#pf-table');
   if (!box) return;
   const hs = holdings(), Q = homeState.Q;
   $('#pf-sub').textContent = hs.length ? `${hs.length}종목 · 15초마다 갱신 · 행 클릭=상세, ✎=수량·평단가` : '';
+  const sig = hs.map((h) => h.symbol + ':' + h.shares).join(',');
+  if (sig !== pfHist.sig) { pfHist.sig = sig; loadPfHist(); }
   if (!hs.length) {
     $('#pf-sum').innerHTML = '';
     return (box.innerHTML = '<div class="muted home-empty">아직 보유 종목이 없습니다. 오른쪽 위 칸에서 검색해 추가한 뒤 ✎ 를 눌러 수량·평단가를 입력하세요.</div>');
@@ -803,7 +917,7 @@ const homeOn = () => {
   const saved = JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
   return new Set(saved || HOME_SET.filter((x) => x[2]).map((x) => x[0]));
 };
-const home = { chart: null, lines: {}, trends: {}, marks: {}, data: {}, interval: '1d', showTrend: localStorage.getItem('mystock.trend.home') === '1' };
+const home = { chart: null, lines: {}, trends: {}, marks: {}, bbs: {}, showBB: localStorage.getItem('mystock.bb.home') === '1', data: {}, interval: '1d', showTrend: localStorage.getItem('mystock.trend.home') === '1' };
 const HOME_WINDOW = { '1d': 250, '1wk': 260, '1mo': 120 }; // 일봉 1년, 주봉 5년, 월봉 10년
 const HOME_RANGE = { '1d': '1y', '1wk': '5y', '1mo': '10y' }; // 위 봉 개수만큼만 서버에 요청 (속도)
 
@@ -823,6 +937,8 @@ async function openHome(interval = home.interval) {
   home.lines = {};
   home.trends = {};
   home.marks = {};
+  home.bbs = {};
+  $('#home-bb').classList.toggle('active', home.showBB);
   const pf = { type: 'custom', formatter: (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%' };
   const res = await Promise.all(HOME_SET.map(([s]) => api(`/api/chart?symbol=${encodeURIComponent(s)}&interval=${interval}&range=${HOME_RANGE[interval]}`).catch(() => null)));
   if (state.symbol) return;
@@ -840,6 +956,7 @@ async function openHome(interval = home.interval) {
     home.lines[sym] = s;
   });
   if (home.showTrend) drawHomeTrends();
+  if (home.showBB) drawHomeBB();
   home.chart.timeScale().fitContent();
   renderHomeLegend();
 }
@@ -851,6 +968,18 @@ function drawHomeTrends() {
     home.trends[sym] = drawTrend(home.chart, home.data[sym], home.interval, { color: PALETTE[i % PALETTE.length], pf, channel: false, hlines: false });
     home.marks[sym] = addObosMarkers(home.lines[sym], home.data[sym]);
   });
+}
+function drawHomeBB() {
+  const on = homeOn();
+  const pf = { type: 'custom', formatter: (v) => v.toFixed(1) + '%' };
+  HOME_SET.forEach(([sym], i) => {
+    if (!home.data[sym] || !on.has(sym)) return;
+    home.bbs[sym] = drawBoll(home.chart, home.data[sym], { color: PALETTE[i % PALETTE.length], pf });
+  });
+}
+function clearHomeBB() {
+  for (const list of Object.values(home.bbs)) list.forEach((x) => home.chart.removeSeries(x));
+  home.bbs = {};
 }
 function clearHomeTrends() {
   for (const list of Object.values(home.trends)) list.forEach((s) => home.chart.removeSeries(s));
@@ -872,6 +1001,7 @@ function renderHomeLegend() {
     localStorage.setItem(HOME_KEY, JSON.stringify([...set]));
     home.lines[el.dataset.sym]?.applyOptions({ visible: set.has(el.dataset.sym) });
     if (home.showTrend) { clearHomeTrends(); drawHomeTrends(); }
+    if (home.showBB) { clearHomeBB(); drawHomeBB(); }
     renderHomeLegend();
   }));
 }
@@ -1327,6 +1457,7 @@ async function loadChart(keepRange = false) {
   // 추세선 (비교 모드에서는 % 축이라 생략)
   if (state.showTrend && !comparing) drawTrend(chart, data.candles, interval, { pf, axisLabels: true });
   if (state.showObos && !comparing) addObosMarkers(state.series.main, data.candles);
+  if (state.showBB && !comparing) drawBoll(chart, data.candles, { pf });
   drawFairLines();
 
   const n = data.candles.length;
@@ -1343,6 +1474,7 @@ async function loadChart(keepRange = false) {
       const [lb] = TREND_CFG[interval] || TREND_CFG['1d'];
       legend.push(`<span><i style="background:#e3e7ef"></i>회귀 추세선(최근 ${lb}봉)·점선=±2σ 채널</span><span><i style="background:#3ddc84"></i>지지 추세선</span><span><i style="background:#ff8c42"></i>저항 추세선</span><span><i style="background:${TA_COLOR.ang}"></i>빗각(추세선 평행선)</span><span><i style="background:#3ddc84"></i><i style="background:#ff8c42"></i>가로 점선 = 지지·저항 가격대(×n = 닿은 횟수)</span>`);
     }
+    if (state.showBB) legend.push(`<span><i style="background:${BB.color}"></i>볼린저 밴드(${BB.n}봉 평균 ± 표준편차×${BB.k}, 점선=중심선)</span>`);
     if (state.showObos) legend.push(`<span><b class="up">▲</b> 과매수(RSI ${OBOS.n} ≥ ${OBOS.hi})</span><span><b class="down">▼</b> 과매도(RSI ≤ ${OBOS.lo})</span>`);
   }
   if (intraday) legend.push('<span><i style="background:#8b7cf6"></i>프리장</span><span><i style="background:#f04452"></i><i style="background:#3485fa"></i>정규장</span><span><i style="background:#22b8cf"></i>애프터장</span><span><i style="background:#f59f00"></i>데이장(데이터 있을 때)</span><span>· 시간축: 미 동부시간(ET)</span>');
@@ -1783,6 +1915,7 @@ TABS.valuation = async (body, sym, extra) => {
       <h2 style="margin:0">적정주가 밴드 차트</h2>
       <span class="muted">결산연도별 재계산 · <b style="color:${AVG_COLOR}">굵은 노란선 = 가중평균</b> · 아래 항목 클릭으로 켜기/끄기 (처음엔 신뢰도 상위 5개만 표시)</span>
       <button class="toggle ${state.fairTrend ? 'active' : ''}" id="fair-trend">추세선</button>
+      <button class="toggle ${state.fairBB ? 'active' : ''}" id="fair-bb" title="월봉 20개월 평균 ± 표준편차×2">볼린저</button>
     </div>
     <div id="fair-chart" class="chart"></div>
     <div class="legend" id="fair-legend"></div>
@@ -1936,7 +2069,12 @@ TABS.valuation = async (body, sym, extra) => {
     series[m.key] = lineOf(m.key, colorOf(m.key), major ? 2 : 1, { title: m.name, ...(major ? {} : { lineStyle: LC.LineStyle.Dashed }) });
   }
   series.avg = lineOf('avg', AVG_COLOR, 4, { title: '가중평균' }); // 가장 굵고 진하게 — 맨 위에 그려지도록 마지막에 추가
-  let trend = [], fairMarks = null;
+  let trend = [], fairMarks = null, fairBB = [];
+  const drawFB = () => {
+    fairBB.forEach((x) => chart.removeSeries(x));
+    fairBB = state.fairBB ? drawBoll(chart, priceData, { pf }) : [];
+  };
+  drawFB();
   const drawFT = () => {
     trend.forEach((s) => chart.removeSeries(s));
     trend = state.fairTrend ? drawTrend(chart, priceData, '1mo', { pf, color: '#cfd6e4' }) : [];
@@ -1945,6 +2083,11 @@ TABS.valuation = async (body, sym, extra) => {
   };
   drawFT();
   chart.timeScale().fitContent();
+  $('#fair-bb', body).onclick = (e) => {
+    state.fairBB = !state.fairBB;
+    e.target.classList.toggle('active', state.fairBB);
+    drawFB();
+  };
   $('#fair-trend', body).onclick = (e) => {
     state.fairTrend = !state.fairTrend;
     e.target.classList.toggle('active', state.fairTrend);
@@ -2110,6 +2253,13 @@ function init() {
   };
   $('#toggle-vp').classList.toggle('active', state.showVP);
   $('#toggle-obos').classList.toggle('active', state.showObos);
+  $('#toggle-bb').classList.toggle('active', state.showBB);
+  $('#toggle-bb').onclick = () => {
+    state.showBB = !state.showBB;
+    localStorage.setItem('mystock.bb.main', state.showBB ? '1' : '0');
+    $('#toggle-bb').classList.toggle('active', state.showBB);
+    loadChart(true);
+  };
   $('#toggle-obos').onclick = () => {
     state.showObos = !state.showObos;
     localStorage.setItem('mystock.obos.main', state.showObos ? '1' : '0');
@@ -2121,6 +2271,13 @@ function init() {
     localStorage.setItem('mystock.vp.main', state.showVP ? '1' : '0');
     $('#toggle-vp').classList.toggle('active', state.showVP);
     loadChart(true);
+  };
+  $('#home-bb').onclick = () => {
+    home.showBB = !home.showBB;
+    localStorage.setItem('mystock.bb.home', home.showBB ? '1' : '0');
+    $('#home-bb').classList.toggle('active', home.showBB);
+    clearHomeBB();
+    if (home.showBB) drawHomeBB();
   };
   $('#home-trend').onclick = () => {
     home.showTrend = !home.showTrend;
@@ -2269,8 +2426,8 @@ async function shareLists() {
   const data = { v: 1, h: holdings(), w: watchlist() };
   if (!data.h.length && !data.w.length) return toast('옮길 보유 종목·즐겨찾기가 없습니다');
   const link = `${location.origin}/#/import/${b64e(JSON.stringify(data))}`;
-  const msg = `MyStock 보유 종목 ${data.h.length}개 · 즐겨찾기 ${data.w.length}개 옮기기 링크`;
-  if (navigator.share) { try { await navigator.share({ title: 'MyStock', text: msg, url: link }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const msg = `JINstock 보유 종목 ${data.h.length}개 · 즐겨찾기 ${data.w.length}개 옮기기 링크`;
+  if (navigator.share) { try { await navigator.share({ title: 'JINstock', text: msg, url: link }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(link); toast('🔗 링크를 복사했습니다 — 다른 기기로 보내서 여세요 (카톡 나에게 보내기 등)'); }
   catch { prompt('이 링크를 복사해서 다른 기기에서 여세요', link); }
 }
