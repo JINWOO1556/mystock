@@ -99,6 +99,11 @@ async function refreshFx() {
 // ---------- 추세선 ----------
 // 기준: ① 회귀 추세선(최근 N봉 종가 최소제곱) + ±2σ 채널
 //       ② 지지 추세선(최근 두 저점 스윙 연결) / 저항 추세선(최근 두 고점 스윙 연결), 마지막 봉까지 연장
+//       ③ 빗각: 지지 추세선과 같은 기울기로 그 뒤 가장 두드러진 스윙 고점을 지나는 평행선(위쪽 빗각),
+//          저항 추세선과 같은 기울기로 가장 두드러진 스윙 저점을 지나는 평행선(아래쪽 빗각)
+//       ④ 수평 지지/저항: 스윙 고점·저점 가격을 묶어(허용폭 = 평균 봉 길이×0.8, 최소 가격 범위의 2%)
+//          여러 번 닿은 가격대 우선, 현재가 아래 가까운 2개 = 지지, 위 가까운 2개 = 저항
+// 과매수·과매도: RSI(14, 와일더 방식) 70 이상 = 과매수(빨강 ▲ 봉 위), 30 이하 = 과매도(파랑 ▼ 봉 아래) → OBOS 에서 기준 수정
 const TREND_CFG = { '5m': [156, 6], '1d': [120, 5], '1wk': [104, 3], '1mo': [60, 2] };
 function trendLines(pts, lookback, k) {
   const d = pts.slice(-lookback);
@@ -135,14 +140,48 @@ function trendLines(pts, lookback, k) {
     if (idx.length < 2) return null;
     const [a, b] = idx.slice(-2);
     const s = (arr[b] - arr[a]) / (b - a);
-    return [{ time: d[a].time, value: arr[a] }, { time: d[n - 1].time, value: arr[a] + s * (n - 1 - a) }];
+    return { a, s, pts: [{ time: d[a].time, value: arr[a] }, { time: d[n - 1].time, value: arr[a] + s * (n - 1 - a) }] };
   };
-  out.support = line(piv(lo, (x, y) => x <= y), lo);
-  out.resist = line(piv(hi, (x, y) => x >= y), hi);
+  const loP = piv(lo, (x, y) => x <= y), hiP = piv(hi, (x, y) => x >= y);
+  const sup = line(loP, lo), res = line(hiP, hi);
+  out.support = sup?.pts || null;
+  out.resist = res?.pts || null;
+  // 빗각 (평행선): 기준선 시작점 이후 스윙 중 기준선에서 가장 멀리 떨어진 점을 지남
+  const parallel = (base, idx, arr, far) => {
+    if (!base) return null;
+    const cand = idx.filter((i) => i >= base.a);
+    if (!cand.length) return null;
+    const off = (i) => arr[i] - base.s * i;
+    const p = cand.reduce((m, i) => (far(off(i), off(m)) ? i : m));
+    const at2 = (i) => arr[p] + base.s * (i - p);
+    return [{ time: d[base.a].time, value: at2(base.a) }, { time: d[n - 1].time, value: at2(n - 1) }];
+  };
+  out.angUp = parallel(sup, hiP, hi, (x, y) => x > y);
+  out.angDn = parallel(res, loP, lo, (x, y) => x < y);
+  // 수평 지지/저항
+  const last = ys[n - 1];
+  const rng = Math.max(...hi) - Math.min(...lo);
+  const avgBar = d.reduce((t, p) => t + ((p.high ?? p.value) - (p.low ?? p.value)), 0) / n;
+  const tol = Math.max(avgBar * 0.8, rng * 0.02) || last * 0.01;
+  const prices = [...hiP.map((i) => hi[i]), ...loP.map((i) => lo[i])].sort((x, y) => x - y);
+  const groups = [];
+  for (const p of prices) {
+    const g = groups[groups.length - 1];
+    if (g && p - g.max <= tol) { g.sum += p; g.n++; g.max = p; } else groups.push({ sum: p, n: 1, max: p });
+  }
+  const lv = groups.map((g) => ({ price: g.sum / g.n, touches: g.n }));
+  const pick = (arr, near) => { const multi = arr.filter((x) => x.touches >= 2); return (multi.length ? multi : arr).sort(near).slice(0, 2); };
+  out.hSup = pick(lv.filter((x) => x.price < last - tol * 0.25), (a, b) => b.price - a.price);
+  out.hRes = pick(lv.filter((x) => x.price > last + tol * 0.25), (a, b) => a.price - b.price);
+  out.from = d[0].time; out.to = d[n - 1].time;
+  // 가격 범위에서 크게 벗어나는 선(가격이면 0 이하 포함)은 화면 축을 망가뜨리므로 버림
+  const minLo = Math.min(...lo), maxHi = Math.max(...hi);
+  const sane = (ln) => ln && ln.every((p) => p.value >= minLo - rng * 0.5 && p.value <= maxHi + rng * 0.5 && !(minLo > 0 && p.value <= 0)) ? ln : null;
+  for (const k of ['up', 'dn', 'support', 'resist', 'angUp', 'angDn']) out[k] = sane(out[k]);
   return out;
 }
 /** 차트에 추세선 시리즈 추가 → 만든 시리즈 배열 반환 (끄기 할 때 제거용) */
-function drawTrend(chart, pts, interval, { color = '#e3e7ef', pf, swing = true, channel = true, scaleId } = {}) {
+function drawTrend(chart, pts, interval, { color = '#e3e7ef', pf, swing = true, channel = true, ang = true, hlines = true, axisLabels = false, scaleId } = {}) {
   const [lb, k] = TREND_CFG[interval] || TREND_CFG['1d'];
   const t = trendLines(pts, lb, k);
   if (!t) return [];
@@ -156,7 +195,46 @@ function drawTrend(chart, pts, interval, { color = '#e3e7ef', pf, swing = true, 
   add(t.reg, color, LC.LineStyle.Dashed, 2);
   if (channel) { add(t.up, color + '66', LC.LineStyle.Dotted); add(t.dn, color + '66', LC.LineStyle.Dotted); }
   if (swing) { add(t.support, '#3ddc84', LC.LineStyle.Solid, 2); add(t.resist, '#ff8c42', LC.LineStyle.Solid, 2); }
+  if (ang) { add(t.angUp, TA_COLOR.ang, LC.LineStyle.LargeDashed, 1); add(t.angDn, TA_COLOR.ang, LC.LineStyle.LargeDashed, 1); }
+  if (hlines) {
+    const h = (lvl, c, name) => {
+      const sr = chart.addSeries(LC.LineSeries, { color: c, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: axisLabels, title: axisLabels ? `${name}${lvl.touches > 1 ? '×' + lvl.touches : ''}` : '', crosshairMarkerVisible: false, ...(pf ? { priceFormat: pf } : {}), ...(scaleId ? { priceScaleId: scaleId } : {}) });
+      sr.setData([{ time: t.from, value: lvl.price }, { time: t.to, value: lvl.price }]);
+      made.push(sr);
+    };
+    t.hSup.forEach((l) => h(l, TA_COLOR.sup, '지지'));
+    t.hRes.forEach((l) => h(l, TA_COLOR.res, '저항'));
+  }
   return made;
+}
+const TA_COLOR = { ang: '#e599f7', sup: '#3ddc84', res: '#ff8c42' };
+// ---------- 과매수·과매도 (RSI) ----------
+const OBOS = { n: 14, hi: 70, lo: 30 };
+function rsiValues(closes, n = OBOS.n) {
+  const out = new Array(closes.length).fill(null);
+  if (closes.length <= n) return out;
+  let g = 0, l = 0;
+  for (let i = 1; i <= n; i++) { const d = closes[i] - closes[i - 1]; if (d > 0) g += d; else l -= d; }
+  g /= n; l /= n;
+  out[n] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  for (let i = n + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    g = (g * (n - 1) + Math.max(d, 0)) / n;
+    l = (l * (n - 1) + Math.max(-d, 0)) / n;
+    out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+}
+/** 과매수 봉 = 빨강 ▲(봉 위), 과매도 봉 = 파랑 ▼(봉 아래) 마커 → 플러그인 반환 (끄기: setMarkers([])) */
+function addObosMarkers(series, pts) {
+  const r = rsiValues(pts.map((p) => p.close ?? p.value));
+  const mk = [];
+  pts.forEach((p, i) => {
+    if (r[i] == null) return;
+    if (r[i] >= OBOS.hi) mk.push({ time: p.time, position: 'aboveBar', color: UP, shape: 'arrowUp', size: 0.6 });
+    else if (r[i] <= OBOS.lo) mk.push({ time: p.time, position: 'belowBar', color: DOWN, shape: 'arrowDown', size: 0.6 });
+  });
+  return LC.createSeriesMarkers(series, mk);
 }
 
 function toast(msg) {
@@ -224,6 +302,7 @@ const state = {
   mas: new Set([20, 60]),
   showFair: true,
   showTrend: localStorage.getItem('mystock.trend.main') !== '0',
+  showObos: localStorage.getItem('mystock.obos.main') !== '0',
   showVP: localStorage.getItem('mystock.vp.main') !== '0', // 매물대 (기본 켜짐)
   fx: null,
   compare: [],
@@ -430,11 +509,23 @@ function priceVolSvg(candles, sym, avg = 0) {
     const y1 = +Y(b.hi), y2 = +Y(b.lo);
     return `<rect x="0" y="${(y1 + 0.3).toFixed(1)}" width="${((b.vol / vp.max) * W * 0.35).toFixed(1)}" height="${Math.max(0.6, y2 - y1 - 0.6).toFixed(1)}" fill="${i === vp.poc ? '#e0b341' : '#8a93a6'}" opacity="${i === vp.poc ? 0.28 : 0.16}"/>`;
   }).join('') : '';
+  // 과매수(빨강 ▲ 점 위)·과매도(파랑 ▼ 점 아래), RSI(14) 30분봉 기준
+  const rs = rsiValues(closes);
+  let obos = '';
+  rs.forEach((r, i) => {
+    if (r == null) return;
+    const x = +X(i), y = +Y(c[i].close);
+    if (r >= OBOS.hi) obos += `<path d="M${x - 2.2} ${(y - 2.5).toFixed(1)}L${x + 2.2} ${(y - 2.5).toFixed(1)}L${x} ${(y - 5.5).toFixed(1)}Z" fill="${UP}"/>`;
+    else if (r <= OBOS.lo) obos += `<path d="M${x - 2.2} ${(y + 2.5).toFixed(1)}L${x + 2.2} ${(y + 2.5).toFixed(1)}L${x} ${(y + 5.5).toFixed(1)}Z" fill="${DOWN}"/>`;
+  });
+  const tl = trendLines(c, n, 3);
+  const hl = (l, col, name) => l && l.price >= lo && l.price <= hi ? `<line x1="0" x2="${W}" y1="${Y(l.price)}" y2="${Y(l.price)}" stroke="${col}" stroke-width="1" stroke-dasharray="4 3" opacity=".7" vector-effect="non-scaling-stroke"><title>${name} ${cur(l.price, sym)}</title></line>` : '';
+  const srLines = tl ? hl(tl.hSup[0], TA_COLOR.sup, '지지') + hl(tl.hRes[0], TA_COLOR.res, '저항') : '';
   const avgLine = showAvg ? `<line x1="0" x2="${W}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="#9aa3b5" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"><title>평단가</title></line>` : '';
   return `<svg class="pv" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    ${vpBars}${seps}<g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${avgLine}
+    ${vpBars}${seps}<g fill="${UP}" opacity=".55">${vUp}</g><g fill="${DOWN}" opacity=".55">${vDn}</g>${srLines}${avgLine}
     <path d="${up}" fill="none" stroke="${UP}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-    <path d="${dn}" fill="none" stroke="${DOWN}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${hits}</svg>`;
+    <path d="${dn}" fill="none" stroke="${DOWN}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${obos}${hits}</svg>`;
 }
 function paintCharts(sym) {
   const v = favCache.chart[sym]?.v;
@@ -712,7 +803,7 @@ const homeOn = () => {
   const saved = JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
   return new Set(saved || HOME_SET.filter((x) => x[2]).map((x) => x[0]));
 };
-const home = { chart: null, lines: {}, trends: {}, data: {}, interval: '1d', showTrend: localStorage.getItem('mystock.trend.home') === '1' };
+const home = { chart: null, lines: {}, trends: {}, marks: {}, data: {}, interval: '1d', showTrend: localStorage.getItem('mystock.trend.home') === '1' };
 const HOME_WINDOW = { '1d': 250, '1wk': 260, '1mo': 120 }; // 일봉 1년, 주봉 5년, 월봉 10년
 const HOME_RANGE = { '1d': '1y', '1wk': '5y', '1mo': '10y' }; // 위 봉 개수만큼만 서버에 요청 (속도)
 
@@ -731,6 +822,7 @@ async function openHome(interval = home.interval) {
   home.chart = makeChart($('#home-chart'));
   home.lines = {};
   home.trends = {};
+  home.marks = {};
   const pf = { type: 'custom', formatter: (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%' };
   const res = await Promise.all(HOME_SET.map(([s]) => api(`/api/chart?symbol=${encodeURIComponent(s)}&interval=${interval}&range=${HOME_RANGE[interval]}`).catch(() => null)));
   if (state.symbol) return;
@@ -756,12 +848,15 @@ function drawHomeTrends() {
   const pf = { type: 'custom', formatter: (v) => v.toFixed(1) + '%' };
   HOME_SET.forEach(([sym], i) => {
     if (!home.data[sym] || !on.has(sym)) return;
-    home.trends[sym] = drawTrend(home.chart, home.data[sym], home.interval, { color: PALETTE[i % PALETTE.length], pf, swing: false, channel: false });
+    home.trends[sym] = drawTrend(home.chart, home.data[sym], home.interval, { color: PALETTE[i % PALETTE.length], pf, channel: false, hlines: false });
+    home.marks[sym] = addObosMarkers(home.lines[sym], home.data[sym]);
   });
 }
 function clearHomeTrends() {
   for (const list of Object.values(home.trends)) list.forEach((s) => home.chart.removeSeries(s));
+  for (const m of Object.values(home.marks)) m.setMarkers([]);
   home.trends = {};
+  home.marks = {};
 }
 function renderHomeLegend() {
   const on = homeOn();
@@ -1230,7 +1325,8 @@ async function loadChart(keepRange = false) {
   // 매물대 (비교 모드에서는 % 축이라 생략)
   if (state.showVP && !comparing) attachVolumeProfile(chart, state.series.main, data.candles, el, sym);
   // 추세선 (비교 모드에서는 % 축이라 생략)
-  if (state.showTrend && !comparing) drawTrend(chart, data.candles, interval, { pf });
+  if (state.showTrend && !comparing) drawTrend(chart, data.candles, interval, { pf, axisLabels: true });
+  if (state.showObos && !comparing) addObosMarkers(state.series.main, data.candles);
   drawFairLines();
 
   const n = data.candles.length;
@@ -1245,8 +1341,9 @@ async function loadChart(keepRange = false) {
     if (state.showVP) legend.push('<span><i style="background:#8a93a6"></i>매물대<span class="tr">(화면 구간 가격대별 거래량, 노란 막대=최다 거래 가격대)</span></span>');
     if (state.showTrend) {
       const [lb] = TREND_CFG[interval] || TREND_CFG['1d'];
-      legend.push(`<span><i style="background:#e3e7ef"></i>회귀 추세선(최근 ${lb}봉)·점선=±2σ 채널</span><span><i style="background:#3ddc84"></i>지지 추세선</span><span><i style="background:#ff8c42"></i>저항 추세선</span>`);
+      legend.push(`<span><i style="background:#e3e7ef"></i>회귀 추세선(최근 ${lb}봉)·점선=±2σ 채널</span><span><i style="background:#3ddc84"></i>지지 추세선</span><span><i style="background:#ff8c42"></i>저항 추세선</span><span><i style="background:${TA_COLOR.ang}"></i>빗각(추세선 평행선)</span><span><i style="background:#3ddc84"></i><i style="background:#ff8c42"></i>가로 점선 = 지지·저항 가격대(×n = 닿은 횟수)</span>`);
     }
+    if (state.showObos) legend.push(`<span><b class="up">▲</b> 과매수(RSI ${OBOS.n} ≥ ${OBOS.hi})</span><span><b class="down">▼</b> 과매도(RSI ≤ ${OBOS.lo})</span>`);
   }
   if (intraday) legend.push('<span><i style="background:#8b7cf6"></i>프리장</span><span><i style="background:#f04452"></i><i style="background:#3485fa"></i>정규장</span><span><i style="background:#22b8cf"></i>애프터장</span><span><i style="background:#f59f00"></i>데이장(데이터 있을 때)</span><span>· 시간축: 미 동부시간(ET)</span>');
   $('#chart-legend').innerHTML = legend.join('');
@@ -1839,10 +1936,12 @@ TABS.valuation = async (body, sym, extra) => {
     series[m.key] = lineOf(m.key, colorOf(m.key), major ? 2 : 1, { title: m.name, ...(major ? {} : { lineStyle: LC.LineStyle.Dashed }) });
   }
   series.avg = lineOf('avg', AVG_COLOR, 4, { title: '가중평균' }); // 가장 굵고 진하게 — 맨 위에 그려지도록 마지막에 추가
-  let trend = [];
+  let trend = [], fairMarks = null;
   const drawFT = () => {
     trend.forEach((s) => chart.removeSeries(s));
     trend = state.fairTrend ? drawTrend(chart, priceData, '1mo', { pf, color: '#cfd6e4' }) : [];
+    fairMarks?.setMarkers([]);
+    fairMarks = state.fairTrend ? addObosMarkers(series.price, priceData) : null;
   };
   drawFT();
   chart.timeScale().fitContent();
@@ -2010,6 +2109,13 @@ function init() {
     loadChart(true);
   };
   $('#toggle-vp').classList.toggle('active', state.showVP);
+  $('#toggle-obos').classList.toggle('active', state.showObos);
+  $('#toggle-obos').onclick = () => {
+    state.showObos = !state.showObos;
+    localStorage.setItem('mystock.obos.main', state.showObos ? '1' : '0');
+    $('#toggle-obos').classList.toggle('active', state.showObos);
+    loadChart(true);
+  };
   $('#toggle-vp').onclick = () => {
     state.showVP = !state.showVP;
     localStorage.setItem('mystock.vp.main', state.showVP ? '1' : '0');
