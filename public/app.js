@@ -609,9 +609,14 @@ function tempCardHtml(d, compact) {
   const sc = d.score || {};
   const warns = holdingWarnings(d);
   // 지표별 한 줄: 신호 · 이름 · 값 · 판단 → 의미 (폰에서도 보이게 전부 글자로)
-  const chips = d.indicators.map((m) => `<a class="sig-row sig-${m.signal?.level || 'none'}" href="#/macro" data-tip="${esc(m.rule ? '기준: ' + m.rule : '')}">
+  const row = (m) => `<a class="sig-row sig-${m.signal?.level || 'none'}" href="#/macro" data-tip="${esc(m.rule ? '기준: ' + m.rule : '')}">
     <div class="sr-head">${m.signal ? SIG[m.signal.level] : '⚪'} <span class="sr-name">${esc(MACRO_SHORT[m.id] || m.name)}</span> <b>${esc(macroValueShort(m))}</b>${m.signal ? ` <span class="sr-judge">${esc(m.signal.text)}</span>` : ''}</div>
-    <div class="sr-mean">${m.signal?.mean ? '→ ' + esc(m.signal.mean) : m.signal ? '' : '데이터 부족으로 신호 없음'}</div></a>`).join('');
+    <div class="sr-mean">${m.signal?.mean ? '→ ' + esc(m.signal.mean) : m.signal ? '' : '데이터 부족으로 신호 없음'}</div></a>`;
+  const ord = { red: 0, yellow: 1, none: 2 };
+  const neg = d.indicators.filter((m) => m.signal?.level !== 'green').sort((a, b) => ord[a.signal?.level || 'none'] - ord[b.signal?.level || 'none']);
+  const pos = d.indicators.filter((m) => m.signal?.level === 'green');
+  const chips = `<div class="sig-col sig-col-neg"><div class="sc-head">⚠ 부정·주의 <b>${neg.length}</b></div>${neg.map(row).join('') || '<div class="muted sc-empty">없음</div>'}</div>
+    <div class="sig-col sig-col-pos"><div class="sc-head">✓ 긍정 <b>${pos.length}</b></div>${pos.map(row).join('') || '<div class="muted sc-empty">없음</div>'}</div>`;
   const warnHtml = !holdSyms().length ? '<div class="muted tw-none">보유 종목을 추가하면 지표와 연결된 경고가 여기에 표시됩니다</div>'
     : warns.length ? warns.map((w) => `<div class="tw tw-${w.level}">${SIG[w.level]} <span>${esc(w.text)}</span> <span class="tw-syms">${w.syms.map((s) => `<a href="#/stock/${encodeURIComponent(s)}">${esc(shortCode(s))}</a>`).join('')}</span></div>`).join('')
     : '<div class="tw tw-green">🟢 <span>지금 신호 기준으로 보유 종목에 해당하는 경고가 없습니다</span></div>';
@@ -625,7 +630,7 @@ function tempCardHtml(d, compact) {
       <div class="ts-count muted">🟢 ${sc.counts?.green ?? 0} · 🟡 ${sc.counts?.yellow ?? 0} · 🔴 ${sc.counts?.red ?? 0} (${sc.used}/${sc.total}개 지표)</div>
     </div>
     <div class="temp-right">
-      <div class="sig-list">${chips}</div>
+      <div class="sig-list sig-split">${chips}</div>
       <div class="temp-warn"><div class="tw-title">💼 보유 종목 경고</div>${warnHtml}</div>
     </div></div>
     <div class="mc-src temp-foot">참고용 정보이며 매수·매도 추천이 아닙니다 · ${compact ? '<a href="#/macro">지표별 자세히 보기 →</a> · ' : ''}점수 기준: ${esc(sc.rule || '')}</div>`;
@@ -886,6 +891,70 @@ async function renderThemes() {
   paint(list, sum);
 }
 
+// 카테고리 순위: 일간·주간·월간 × 수익률·거래량 변화·수급 (/api/themes/flows, 30분 캐시)
+const themeFlow = { v: null, at: 0 };
+async function loadThemeFlows() {
+  if (themeFlow.v && Date.now() - themeFlow.at < 1800000) return themeFlow.v;
+  try { themeFlow.v = await api('/api/themes/flows'); themeFlow.at = Date.now(); } catch (e) { themeFlow.err = e.message; }
+  return themeFlow.v;
+}
+const RANK_P = { d: '일간', w: '주간', m: '월간' };
+const RANK_M = { ret: '수익률', vol: '거래량', flow: '수급' };
+const RANK_NOTE = {
+  ret: '기간 시작 종가 대비 대표 종목 평균 수익률 (일간 = 전 거래일 대비, 주간 = 5거래일, 월간 = 21거래일)',
+  vol: '기간 하루 평균 거래량이 평소(직전 20거래일, 월간은 직전 21거래일)보다 몇 % 많은지 · 늘었다고 좋은 것도 나쁜 것도 아님 (관심이 몰림)',
+  flow: '🇰🇷 한국 = 외국인+기관 순매수 금액 합계 (실제, 네이버) · 🇺🇸 미국 = 투자자별 매매가 공개되지 않아 "자금 유입 추정"(오른 날 거래대금 +, 내린 날 − 합계 ÷ 전체 거래대금)',
+};
+const eok = (v) => { const a = Math.abs(v) / 1e8; return (v > 0 ? '+' : v < 0 ? '−' : '') + (a >= 10000 ? (a / 10000).toFixed(2) + '조' : Math.round(a).toLocaleString() + '억'); };
+function rankListHtml(rows, metric, cty) {
+  // rows: [{t, val, sub}] 이미 정렬됨
+  const max = Math.max(...rows.map((r) => Math.abs(r.val)), 1e-9);
+  return rows.map((r, i) => {
+    const w = (Math.abs(r.val) / max) * 50;
+    const c = metric === 'vol' ? (r.val >= 0 ? 'vol-up' : 'vol-dn') : r.val >= 0 ? 'up' : 'down';
+    const main = metric === 'flow' && cty === 'KR' ? eok(r.net) : `${r.val > 0 ? '+' : ''}${r.val.toFixed(metric === 'vol' ? 0 : 2)}%`;
+    return `<div class="rk-row" data-id="${r.t.id}"><span class="rk-no">${i + 1}</span><span class="rk-ic">${r.t.icon}</span><span class="rk-name">${esc(r.t.name)}</span>
+      <span class="rk-bar"><i class="${c}" style="${r.val >= 0 ? 'left:50%' : `right:50%`};width:${w}%"></i></span>
+      <span class="rk-val ${metric === 'vol' ? '' : cls(r.val)}">${main}${r.sub ? `<small>${r.sub}</small>` : ''}</span></div>`;
+  }).join('') || '<div class="muted">데이터 없음</div>';
+}
+function paintThemeRank() {
+  const box = $('#th-rank');
+  if (!box) return;
+  const f = themeFlow.v;
+  if (!f) { box.innerHTML = themeFlow.err ? `<div class="mc-err">카테고리 순위 불러오기 실패: ${esc(themeFlow.err)}</div>` : '<div class="loading">카테고리 순위 계산 중… (처음 한 번 수십 초)</div>'; return; }
+  const p = localStorage.getItem('mystock.rank.p') || 'w';
+  const met = localStorage.getItem('mystock.rank.m') || 'ret';
+  const mode = localStorage.getItem('mystock.themes.mode') || 'avg';
+  const cty = { avg: 'ALL', avgKR: 'KR', avgUS: 'US' }[mode] || 'ALL';
+  const build = (c) => {
+    const rows = f.themes.map((t) => {
+      const x = t[p]?.[c];
+      if (!x || !x.n) return null;
+      let val = x[met];
+      if (met === 'flow' && c === 'ALL') return null;
+      if (val == null) return null;
+      const sub = met === 'flow' ? (c === 'KR' ? `거래대금의 ${val > 0 ? '+' : ''}${val.toFixed(1)}%` : '추정') : '';
+      // 한국 수급은 금액 순으로 정렬
+      return { t, val, net: x.net, key: met === 'flow' && c === 'KR' ? x.net : val, sub };
+    }).filter(Boolean).sort((a, b) => b.key - a.key);
+    if (met === 'flow' && c === 'KR') { const mx = Math.max(...rows.map((r) => Math.abs(r.net)), 1); rows.forEach((r) => (r.val = (r.net / mx) * 100)); }
+    return rows;
+  };
+  const lists = met === 'flow' && cty === 'ALL'
+    ? `<div class="rk-two"><div><div class="rk-cap">🇰🇷 한국 · 외국인+기관 순매수</div>${rankListHtml(build('KR'), met, 'KR')}</div><div><div class="rk-cap">🇺🇸 미국 · 자금 유입 추정</div>${rankListHtml(build('US'), met, 'US')}</div></div>`
+    : `${met === 'flow' ? `<div class="rk-cap">${cty === 'KR' ? '🇰🇷 한국 · 외국인+기관 순매수' : '🇺🇸 미국 · 자금 유입 추정'}</div>` : ''}${rankListHtml(build(cty), met, cty)}`;
+  box.innerHTML = `<div class="rk-head"><h2>카테고리 순위</h2>
+      <div class="rk-ctrls"><div class="btn-group" id="rk-p">${Object.entries(RANK_P).map(([k, n]) => `<button data-k="${k}" class="${k === p ? 'active' : ''}">${n}</button>`).join('')}</div>
+      <div class="btn-group" id="rk-m">${Object.entries(RANK_M).map(([k, n]) => `<button data-k="${k}" class="${k === met ? 'active' : ''}">${n}</button>`).join('')}</div></div></div>
+    <div class="muted rk-sub">${RANK_P[p]} ${RANK_M[met]} 높은 순 · ${{ ALL: '한국+미국', KR: '한국', US: '미국' }[cty]} 대표 종목 기준 (위 전체/한국/미국 버튼으로 전환)</div>
+    ${lists}
+    <div class="mc-src">${esc(RANK_NOTE[met])} · 기준 ${new Date(f.updatedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (30분마다 갱신) · 참고용 정보이며 매수·매도 추천이 아닙니다</div>`;
+  $$('#rk-p button', box).forEach((b) => (b.onclick = () => { localStorage.setItem('mystock.rank.p', b.dataset.k); paintThemeRank(); }));
+  $$('#rk-m button', box).forEach((b) => (b.onclick = () => { localStorage.setItem('mystock.rank.m', b.dataset.k); paintThemeRank(); }));
+  $$('.rk-row', box).forEach((r) => (r.onclick = () => openTheme(r.dataset.id)));
+}
+
 async function openThemes() {
   clearTimers();
   history.replaceState(null, '', '#/themes');
@@ -897,9 +966,12 @@ async function openThemes() {
   const mode = localStorage.getItem('mystock.themes.mode') || 'avg';
   v.innerHTML = `<div class="th-hub-head"><div><h1>카테고리</h1><div class="muted">오늘 많이 오른 순서 · 카테고리별 대표 종목의 평균 등락률</div></div>
     <div class="btn-group" id="th-mode"><button data-m="avg">전체</button><button data-m="avgKR">🇰🇷 한국</button><button data-m="avgUS">🇺🇸 미국</button></div></div>
+    <div class="card th-rank-card" id="th-rank"><div class="loading">카테고리 순위 계산 중…</div></div>
+    <h2 class="th-sub-title">오늘 카테고리</h2>
     <div id="th-grid" class="th-grid"><div class="loading">카테고리 시세 계산 중…</div></div>`;
   const paint = (m) => {
     localStorage.setItem('mystock.themes.mode', m);
+    paintThemeRank();
     $$('#th-mode button', v).forEach((b) => b.classList.toggle('active', b.dataset.m === m));
     const sum = themeSum.v || [];
     const rows = [...sum].sort((a, b) => (b[m] ?? -999) - (a[m] ?? -999));
@@ -912,6 +984,7 @@ async function openThemes() {
     $$('.th-card', v).forEach((c) => (c.onclick = () => openTheme(c.dataset.id)));
   };
   $$('#th-mode button', v).forEach((b) => (b.onclick = () => paint(b.dataset.m)));
+  loadThemeFlows().then(() => location.hash === '#/themes' && paintThemeRank());
   await loadThemeSummary();
   if (location.hash !== '#/themes') return;
   paint(mode);

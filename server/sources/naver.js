@@ -19,6 +19,17 @@ async function integration(code) {
   return cached(`nv:integ:${code}`, 60, () => get(`${BASE}/${code}/integration`));
 }
 
+/** 투자자별 일별 순매수(주) + 종가·거래량, 최근 n 거래일 (오래된 → 최근 순). 30분 캐시 */
+async function investorTrend(code, n = 50) {
+  return cached(`nv:trend:${code}:${n}`, 1800, async () => {
+    const rows = await get(`${BASE}/${code}/trend?pageSize=${n}`);
+    return (rows || []).map((r) => ({
+      date: r.bizdate, close: num(r.closePrice), volume: num(r.accumulatedTradingVolume),
+      foreign: num(r.foreignerPureBuyQuant), organ: num(r.organPureBuyQuant), individual: num(r.individualPureBuyQuant),
+    })).filter((r) => r.close != null).reverse();
+  });
+}
+
 /** 한국 종목 시세를 Yahoo quote 형태로 정규화 */
 async function quote(code, symbol) {
   const [b, ig] = await Promise.all([basic(code), integration(code).catch(() => null)]);
@@ -206,4 +217,4 @@ async function news(code) {
   });
 }
 
-module.exports = { quote, profile, financials, disclosures, news, num, usLookup, usNameKoCached, usDetail, usMarketTimes, usQuote, parseKoMoney };
+module.exports = { investorTrend, quote, profile, financials, disclosures, news, num, usLookup, usNameKoCached, usDetail, usMarketTimes, usQuote, parseKoMoney };

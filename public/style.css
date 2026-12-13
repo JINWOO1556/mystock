@@ -671,3 +671,44 @@ tr.itm td { background: rgba(255, 255, 255, .025); }
   .sr-rank { width: 16px; font-size: 13px; }
   .sr-star { display: none; }
 }
+
+/* 9차: 시장 온도 좌(부정·주의)/우(긍정) 나눔 */
+.sig-list.sig-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.sig-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sc-head { font-size: 13px; font-weight: 700; padding: 4px 8px; border-radius: 10px; }
+.sig-col-neg .sc-head { color: #ff8a93; background: rgba(240,68,82,.10); }
+.sig-col-pos .sc-head { color: #6cc28a; background: rgba(0,168,136,.10); }
+.sc-head b { margin-left: 4px; }
+.sc-empty { padding: 6px 8px; font-size: 13px; }
+@media (max-width: 760px) {
+  .sig-list.sig-split { gap: 6px; }
+  .sig-split .sig-row { padding: 6px 7px; }
+  .sig-split .sr-head { font-size: 12px; flex-wrap: wrap; }
+  .sig-split .sr-mean { font-size: 11px; }
+  .sc-head { font-size: 12px; }
+}
+/* 9차: 카테고리 순위 */
+.th-rank-card { margin-bottom: 20px; }
+.th-sub-title { font-size: 18px; margin: 8px 0 12px; }
+.rk-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rk-head h2 { margin: 0; font-size: 18px; }
+.rk-ctrls { display: flex; gap: 8px; flex-wrap: wrap; }
+.rk-sub { font-size: 12px; margin: 6px 0 10px; }
+.rk-cap { font-size: 13px; font-weight: 700; margin: 6px 0 4px; color: var(--muted, #9aa0aa); }
+.rk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.rk-row { display: grid; grid-template-columns: 22px 24px minmax(0,1fr) 30% 96px; align-items: center; gap: 8px; padding: 8px 6px; border-radius: 12px; cursor: pointer; }
+.rk-row:hover { background: var(--panel2, #2c2c35); }
+.rk-no { color: var(--muted, #9aa0aa); font-size: 13px; text-align: right; }
+.rk-ic { font-size: 17px; text-align: center; }
+.rk-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.rk-bar { position: relative; height: 8px; background: rgba(255,255,255,.04); border-radius: 4px; }
+.rk-bar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: rgba(255,255,255,.18); }
+.rk-bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.rk-bar i.up { background: #f04452; } .rk-bar i.down { background: #3485fa; }
+.rk-bar i.vol-up { background: #e76624; } .rk-bar i.vol-dn { background: #6b6f7a; }
+.rk-val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.2; }
+.rk-val small { font-size: 11px; font-weight: 400; color: var(--muted, #9aa0aa); }
+@media (max-width: 760px) {
+  .rk-two { grid-template-columns: 1fr; }
+  .rk-row { grid-template-columns: 18px 20px minmax(0,1fr) 22% 84px; gap: 6px; padding: 7px 2px; font-size: 14px; }
+}

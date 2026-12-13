@@ -587,6 +587,75 @@ async function themeSummary() {
   return v;
 }
 
+/**
+ * 카테고리 순위용: 대표 종목의 일간(1)·주간(5)·월간(21 거래일) 수익률·거래량 변화·수급 (30분 캐시)
+ * - 수익률: 기간 시작 종가 대비 (종목 동일 비중 평균)
+ * - 거래량 변화: 기간 하루 평균 거래량 ÷ 그 직전 같은 길이(일간·주간은 직전 20일) 하루 평균 − 1
+ * - 수급(한국): 외국인+기관 순매수 금액(순매수 주식 × 종가) 합계, 비율 = 순매수 금액 ÷ 거래대금
+ * - 수급(미국): 투자자별 매매가 공개되지 않아 "자금 유입 추정" = Σ(오른 날 +거래대금, 내린 날 −거래대금) ÷ 거래대금 (머니플로 방식)
+ */
+const PERIODS = { d: 1, w: 5, m: 21 };
+let themeFlowCache = null, themeFlowPending = null;
+async function memberSeries(m) {
+  if (m.country === 'KR') {
+    const rows = await naver.investorTrend(m.code, 50);
+    return rows.map((r) => ({ close: r.close, volume: r.volume || 0, net: r.foreign != null && r.organ != null ? (r.foreign + r.organ) * r.close : null }));
+  }
+  const c = (await yahoo.chart(m.symbol, '1d', '3mo')).candles.filter((x) => x.close != null);
+  return c.map((x, i) => ({ close: x.close, volume: x.volume || 0, net: i ? Math.sign(x.close - c[i - 1].close) * x.close * (x.volume || 0) : 0 }));
+}
+function periodStats(s, P) {
+  const n = s.length;
+  if (n < P + 2) return null;
+  const cur = s.slice(n - P), base = s[n - P - 1];
+  const prevLen = P >= 21 ? P : 20;
+  const prev = s.slice(Math.max(0, n - P - prevLen), n - P);
+  const avgV = (a) => a.reduce((t, x) => t + x.volume, 0) / (a.length || 1);
+  const tv = cur.reduce((t, x) => t + x.close * x.volume, 0);
+  const netOk = cur.every((x) => x.net != null);
+  const net = netOk ? cur.reduce((t, x) => t + x.net, 0) : null;
+  return {
+    ret: (cur[cur.length - 1].close / base.close - 1) * 100,
+    vol: prev.length >= 5 && avgV(prev) > 0 ? (avgV(cur) / avgV(prev) - 1) * 100 : null,
+    flow: net != null && tv > 0 ? (net / tv) * 100 : null,
+    net, tv,
+  };
+}
+async function themeFlows() {
+  if (themeFlowCache && Date.now() - themeFlowCache.t < 30 * 60e3) return themeFlowCache.v;
+  if (themeFlowPending) return themeFlowPending;
+  themeFlowPending = (async () => {
+    const uni = await symbols.all();
+    const list = themes.list().map((t) => ({ ...t, members: themes.members(t.id, uni).members.filter((m) => m.curated) }));
+    const all = [...new Map(list.flatMap((t) => t.members).map((m) => [m.symbol, m])).values()];
+    const S = new Map();
+    for (let i = 0; i < all.length; i += 12) { // 12개씩 (데이터 사이트에 한꺼번에 몰리지 않게)
+      await Promise.all(all.slice(i, i + 12).map(async (m) => { try { S.set(m.symbol, await memberSeries(m)); } catch {} }));
+    }
+    const avg = (a) => { const b = a.filter((x) => x != null && isFinite(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
+    const v = list.map((t) => {
+      const out = { id: t.id, name: t.name, icon: t.icon };
+      for (const [k, P] of Object.entries(PERIODS)) {
+        const st = t.members.map((m) => ({ c: m.country, s: S.get(m.symbol) && periodStats(S.get(m.symbol), P) })).filter((x) => x.s);
+        const pick = (c) => st.filter((x) => !c || x.c === c).map((x) => x.s);
+        const agg = (arr) => ({
+          ret: avg(arr.map((x) => x.ret)), vol: avg(arr.map((x) => x.vol)),
+          // 수급 비율은 종목별 비율의 평균이 아니라 합계 기준 (큰 종목 비중 반영)
+          flow: (() => { const a = arr.filter((x) => x.flow != null); const tv = a.reduce((s, x) => s + x.tv, 0); return tv ? (a.reduce((s, x) => s + x.net, 0) / tv) * 100 : null; })(),
+          net: (() => { const a = arr.filter((x) => x.net != null); return a.length ? a.reduce((s, x) => s + x.net, 0) : null; })(),
+          n: arr.length,
+        });
+        const kr = agg(pick('KR')), us = agg(pick('US'));
+        out[k] = { KR: kr, US: us, ALL: { ret: avg(pick().map((x) => x.ret)), vol: avg(pick().map((x) => x.vol)), flow: avg([kr.flow, us.flow]), n: st.length } };
+      }
+      return out;
+    });
+    themeFlowCache = { t: Date.now(), v: { updatedAt: new Date().toISOString(), themes: v } };
+    return themeFlowCache.v;
+  })().finally(() => { themeFlowPending = null; });
+  return themeFlowPending;
+}
+
 // ---------------- HTTP ----------------
 const routes = {
   '/api/search': async (q) => {
@@ -623,6 +692,7 @@ const routes = {
   '/api/flow': (q) => flowFor(q.get('symbol')),
   '/api/themes': () => themes.list(),
   '/api/themes/summary': () => themeSummary(),
+  '/api/themes/flows': () => themeFlows(),
   '/api/macro': () => macro.dashboard(),
   '/api/macro/insiders': (q) => macro.insiders((q.get('symbols') || '').split(',').map((s) => s.trim()).filter(Boolean)),
   '/api/theme': (q) => themeDetail(q.get('id')),
