@@ -361,8 +361,9 @@ function tickClock() {
 async function refreshIndices() {
   try {
     const list = await api('/api/indices');
+    const macroSym = (x) => /^\^VIX$|^\^TNX$|=F$|=X$|-USD$/.test(x);
     $('#indices').innerHTML = list
-      .map((q) => `<div class="tick" data-sym="${esc(q.symbol)}"><div class="n">${ko(q.name)}</div>
+      .map((q, i) => `${i && macroSym(q.symbol) && !macroSym(list[i - 1].symbol) ? '<div class="tick-sep" title="왼쪽 = 주요 지수 · 오른쪽 = 변동성·선물·금리·환율·원자재·코인"></div>' : ''}<div class="tick${macroSym(q.symbol) ? ' tick-m' : ''}" data-sym="${esc(q.symbol)}"><div class="n">${ko(q.name)}</div>
         <div class="p">${fmtNum(q.regularMarketPrice, q.regularMarketPrice > 1000 ? 2 : 2)}</div>
         <div class="c ${cls(q.regularMarketChange)}">${pct(q.regularMarketChangePercent)}</div></div>`)
       .join('');
@@ -565,19 +566,19 @@ function paintFair(sym) {
   $$(`.c-fair[data-sym="${CSS.escape(sym)}"]`).forEach((td) => {
     const px = +td.dataset.px;
     if (fair === undefined || favCache.fair[sym]?.pending) return;
-    if (!fair || !px) return (td.innerHTML = '<div class="m muted">-</div><div class="s">계산 불가</div>');
+    if (!fair || !px) return (td.innerHTML = '<div class="m muted" data-tip="재무 데이터가 부족해 적정주가를 계산하지 못함">-</div>');
     const up = (fair / px - 1) * 100;
     td.innerHTML = `<div class="m">${cur(fair, sym)}</div><div class="s ${cls(up)}">${up >= 0 ? '상승여력' : '고평가'} ${pct(up, 0)}</div>`;
   });
 }
 // 옵션·공매도·다크풀 요약 칸: 매수 우위(긍정)=빨강, 매도 우위(부정)=파랑, 다크풀 급증(방향 없음)=노랑
 function flowHtml(f) {
-  if (!f) return '<div class="fl muted">불러오는 중…</div>';
-  if (f.unsupported) return `<div class="fl muted" data-tip="${esc(f.unsupported)}">미연동 (한국)</div>`;
+  if (!f) return '<div class="sk-lines"><i></i><i></i><i></i></div>';
+  if (f.unsupported) return `<span class="bdg t-none" data-tip="${esc(f.unsupported)}">미연동 · 한국</span>`;
   const ic = { bull: '▲', bear: '▼', warn: '!', neutral: '–' };
   const line = (label, x, word, num) => (x
-    ? `<div class="fl t-${x.tone}" data-tip="${esc(label + ': ' + x.headline)}"><span class="fl-l">${label}</span><b>${ic[x.tone] || '–'} ${word(x)}</b> <span class="fl-n">${num(x)}</span></div>`
-    : `<div class="fl muted"><span class="fl-l">${label}</span>데이터 없음</div>`);
+    ? `<div class="fl" data-tip="${esc(label + ': ' + x.headline)}"><span class="fl-l">${label}</span><span class="bdg t-${x.tone || 'neutral'}">${ic[x.tone] || '–'} ${word(x)}</span><span class="fl-n">${num(x)}</span></div>`
+    : `<div class="fl" data-tip="${label}: 데이터 없음"><span class="fl-l">${label}</span><span class="bdg t-none">-</span></div>`);
   const p1 = (v) => (v * 100).toFixed(1) + '%';
   return line('옵션', f.options, (x) => ({ bull: '매수 우위', bear: '매도 우위' }[x.tone] || '중립'), (x) => (x.pcr != null ? 'P/C ' + x.pcr.toFixed(2) : ''))
     + line('공매도', f.short, (x) => ({ bull: '낮음', bear: x.pct >= 0.2 ? '매우 높음' : '높음' }[x.tone] || '보통'), (x) => p1(x.pct))
@@ -643,7 +644,7 @@ async function loadPfHist() {
   if (!hs.length) return (box.innerHTML = '');
   const p = pfHist.p, P = PF_HIST[p];
   const head = `<div class="ph-head"><h3>📈 보유 금액 변동</h3><div class="btn-group" id="ph-p">${Object.entries(PF_HIST).map(([k, x]) => `<button data-k="${k}" class="${k === p ? 'active' : ''}">${x.label}</button>`).join('')}</div></div>`;
-  if (!box.innerHTML) box.innerHTML = head + '<div class="loading">계산 중…</div>';
+  if (!box.innerHTML) box.innerHTML = head + '<div class="sk-block"></div>';
   const needFx = hs.some((h) => isUSD(h.symbol));
   const [series, fx] = await Promise.all([Promise.all(hs.map((h) => pfChart(h.symbol, P))), needFx ? pfChart('KRW=X', P) : null]);
   if (pfHist.p !== p) return;
@@ -739,7 +740,7 @@ function paintPortfolio() {
       ${cell(cur(px, sym), h.avg > 0 ? cur(h.avg, sym) : '-')}
       ${cell(cur(val, sym), cost != null ? cur(cost, sym) : '-')}
       ${cell(arrow(ch) + pct(q.regularMarketChangePercent), dpl != null ? cur(dpl, sym, true) : `${cur(ch, sym, true)} /주`, cls(ch))}
-      <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="m muted">…</div><div class="s">계산 중</div></td>
+      <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="sk-lines r"><i></i><i></i></div></td>
       <td class="c-flow" data-sym="${esc(sym)}"></td>${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}" data-avg="${h.avg || ''}"></td>
       <td class="c-act"><span data-edit="${esc(sym)}" title="수량·평단가 입력">✎</span><span data-rm="${esc(sym)}" title="보유 종목에서 빼기">✕</span></td></tr>`;
     if (homeState.editing === sym) {
@@ -813,32 +814,39 @@ function tempCardHtml(d, compact) {
   if (!d) return '<div class="loading">시장 온도 불러오는 중…</div>';
   const sc = d.score || {};
   const warns = holdingWarnings(d);
-  // 지표별 한 줄: 신호 · 이름 · 값 · 판단 → 의미 (폰에서도 보이게 전부 글자로)
-  const row = (m) => `<a class="sig-row sig-${m.signal?.level || 'none'}" href="#/macro" data-tip="${esc(m.rule ? '기준: ' + m.rule : '')}">
-    <div class="sr-head">${m.signal ? SIG[m.signal.level] : '⚪'} <span class="sr-name">${esc(MACRO_SHORT[m.id] || m.name)}</span> <b>${esc(macroValueShort(m))}</b>${m.signal ? ` <span class="sr-judge">${esc(m.signal.text)}</span>` : ''}</div>
-    <div class="sr-mean">${m.signal?.mean ? '→ ' + esc(m.signal.mean) : m.signal ? '' : '데이터 부족으로 신호 없음'}</div></a>`;
+  const all = localStorage.getItem('mystock.temp.all') === '1';
+  const NEG_N = 4, POS_N = 2, WARN_N = 1; // 접힌 상태에서 보이는 개수
+  const short = (t) => String(t || '').split(' — ')[0];
+  // 칩 = 신호·이름·값·짧은 판단 한 줄 / 자세한 판단·의미·기준은 툴팁 (폰은 누르면 표시)
+  const chip = (m, extra) => {
+    const lv = m.signal?.level || 'none';
+    const tip = [`${MACRO_SHORT[m.id] || m.name} ${macroValueShort(m)}`, m.signal?.text && '판단: ' + m.signal.text, m.signal?.mean ? '의미: ' + m.signal.mean : !m.signal && '데이터 부족으로 신호 없음', m.rule && '기준: ' + m.rule].filter(Boolean).join('\n');
+    return `<div class="sig-chip sig-${lv}${extra ? ' t-extra' : ''}" data-tip="${esc(tip)}"><span class="sc-dot">${m.signal ? SIG[lv] : '⚪'}</span><span class="sc-nm">${esc(MACRO_SHORT[m.id] || m.name)}</span><b class="sc-v">${esc(macroValueShort(m))}</b>${m.signal ? `<span class="sc-j">${esc(short(m.signal.text))}</span>` : ''}</div>`;
+  };
   const ord = { red: 0, yellow: 1, none: 2 };
   const neg = d.indicators.filter((m) => m.signal?.level !== 'green').sort((a, b) => ord[a.signal?.level || 'none'] - ord[b.signal?.level || 'none']);
   const pos = d.indicators.filter((m) => m.signal?.level === 'green');
-  const chips = `<div class="sig-col sig-col-neg"><div class="sc-head">⚠ 부정·주의 <b>${neg.length}</b></div>${neg.map(row).join('') || '<div class="muted sc-empty">없음</div>'}</div>
-    <div class="sig-col sig-col-pos"><div class="sc-head">✓ 긍정 <b>${pos.length}</b></div>${pos.map(row).join('') || '<div class="muted sc-empty">없음</div>'}</div>`;
-  const warnHtml = !holdSyms().length ? '<div class="muted tw-none">보유 종목을 추가하면 지표와 연결된 경고가 여기에 표시됩니다</div>'
-    : warns.length ? warns.map((w) => `<div class="tw tw-${w.level}">${SIG[w.level]} <span>${esc(w.text)}</span> <span class="tw-syms">${w.syms.map((s) => `<a href="#/stock/${encodeURIComponent(s)}">${esc(shortCode(s))}</a>`).join('')}</span></div>`).join('')
-    : '<div class="tw tw-green">🟢 <span>지금 신호 기준으로 보유 종목에 해당하는 경고가 없습니다</span></div>';
-  return `<div class="temp-top">
+  const hidden = Math.max(0, neg.length - NEG_N) + Math.max(0, pos.length - POS_N) + (holdSyms().length ? Math.max(0, warns.length - WARN_N) : 0);
+  const warnHtml = !holdSyms().length ? '<div class="tw muted">보유 종목을 추가하면 지표와 연결된 경고가 여기에 표시됩니다</div>'
+    : warns.length ? warns.map((w, i) => `<div class="tw tw-${w.level}${i >= WARN_N ? ' t-extra' : ''}" data-tip="${esc(w.text + ' · 해당: ' + w.syms.map(shortCode).join(', '))}">${SIG[w.level]} <span class="tw-t">${esc(short(w.text))}</span> <span class="tw-syms">${w.syms.slice(0, 4).map((x) => `<a href="#/stock/${encodeURIComponent(x)}">${esc(shortCode(x))}</a>`).join('')}${w.syms.length > 4 ? `<span class="muted">+${w.syms.length - 4}</span>` : ''}</span></div>`).join('')
+    : '<div class="tw tw-green">🟢 <span class="tw-t">보유 종목에 해당하는 경고 없음</span></div>';
+  return `<div class="temp-wrap${all ? ' temp-all' : ''}"><div class="temp-top">
     <div class="temp-score sig-${sc.level || 'none'}">
-      <div class="ts-label">🌡 시장 온도</div>
+      <div class="ts-row"><div class="ts-label">🌡 시장 온도</div><div class="ts-text" data-tip="${esc(sc.label || '')}">${sc.level ? SIG[sc.level] : ''} ${esc(short(sc.label))}</div></div>
       <div class="ts-val">${sc.value ?? '-'}<small>/100</small></div>
       <div class="ts-gauge"><i style="left:${sc.value ?? 50}%"></i></div>
-      <div class="ts-text">${sc.level ? SIG[sc.level] : ''} ${esc(sc.label || '')}</div>
-      ${sc.comment ? `<div class="ts-comment">${esc(sc.comment)}</div>` : ''}
-      <div class="ts-count muted">🟢 ${sc.counts?.green ?? 0} · 🟡 ${sc.counts?.yellow ?? 0} · 🔴 ${sc.counts?.red ?? 0} (${sc.used}/${sc.total}개 지표)</div>
+      ${sc.comment ? `<div class="ts-comment" data-tip="${esc(sc.comment)}">${esc(sc.comment)}</div>` : ''}
+      <div class="ts-count muted">🟢 ${sc.counts?.green ?? 0} · 🟡 ${sc.counts?.yellow ?? 0} · 🔴 ${sc.counts?.red ?? 0} (${sc.used}/${sc.total}개)</div>
     </div>
     <div class="temp-right">
-      <div class="sig-list sig-split">${chips}</div>
-      <div class="temp-warn"><div class="tw-title">💼 보유 종목 경고</div>${warnHtml}</div>
+      <div class="sig-split2">
+        <div class="sig-col sig-col-neg"><div class="sc-head">⚠ 부정·주의 <b>${neg.length}</b></div><div class="chip-grid">${neg.map((m, i) => chip(m, i >= NEG_N)).join('') || '<div class="muted sc-empty">없음</div>'}</div></div>
+        <div class="sig-col sig-col-pos"><div class="sc-head">✓ 긍정 <b>${pos.length}</b></div><div class="chip-grid one">${pos.map((m, i) => chip(m, i >= POS_N)).join('') || '<div class="muted sc-empty">없음</div>'}</div></div>
+      </div>
+      <div class="temp-warn"><span class="tw-title">💼 보유 종목 경고</span>${warnHtml}</div>
     </div></div>
-    <div class="mc-src temp-foot">참고용 정보이며 매수·매도 추천이 아닙니다 · ${compact ? '<a href="#/macro">지표별 자세히 보기 →</a> · ' : ''}점수 기준: ${esc(sc.rule || '')}</div>`;
+    <div class="temp-foot">${hidden ? `<button class="temp-more" data-temp-more><span class="m-open">전체 보기 (+${hidden}) ▾</span><span class="m-close">접기 ▴</span></button>` : ''}
+      <span class="mc-src">참고용 정보이며 매수·매도 추천이 아닙니다 · 칩에 마우스를 올리면(폰은 누르면) 자세한 의미 · ${compact ? '<a href="#/macro">지표별 자세히 보기 →</a> · ' : ''}<span data-tip="${esc('점수 기준: ' + (sc.rule || ''))}">점수 기준 ⓘ</span></span></div></div>`;
 }
 async function loadHomeMacro() {
   const box = $('#home-temp');
@@ -865,7 +873,7 @@ function paintFavTable() {
       return `<tr data-sym="${esc(sym)}">${nameCell(sym, q, esc(q.nameKo && q.name ? q.name : sym))}
         ${cell(cur(px, sym), isUSD(sym) ? krwText(px) || '' : '')}
         ${cell(arrow(q.regularMarketChange) + pct(q.regularMarketChangePercent), cur(q.regularMarketChange, sym, true), cls(q.regularMarketChange))}
-        <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="m muted">…</div><div class="s">계산 중</div></td>
+        <td class="num c-fair" data-sym="${esc(sym)}" data-px="${px || ''}"><div class="sk-lines r"><i></i><i></i></div></td>
         <td class="c-flow" data-sym="${esc(sym)}"></td>${infoCell(sym)}<td class="c-chart" data-sym="${esc(sym)}"></td>
         <td class="c-act"><span data-rm="${esc(sym)}" title="즐겨찾기에서 빼기">✕</span></td></tr>`;
     }).join('')}</tbody></table></div>`;
@@ -1692,7 +1700,7 @@ function svgChart({ cols, est = [], series, type = 'bar', fmt, tip }) {
       if (!pts.length) return;
       g += `<path d="${pts.map((p, j) => `${j ? 'L' : 'M'}${p[0]},${p[1]}`).join(' ')}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
       for (const [px, py, v, i] of pts) {
-        g += `<circle cx="${px}" cy="${py}" r="4" fill="${s.color}" stroke="#141922" stroke-width="2" opacity="${est[i] ? 0.5 : 1}"/>`;
+        g += `<circle cx="${px}" cy="${py}" r="4" fill="${s.color}" stroke="#131A26" stroke-width="2" opacity="${est[i] ? 0.5 : 1}"/>`;
         g += `<circle cx="${px}" cy="${py}" r="11" fill="transparent" data-tip="${esc(`${cols[i]} · ${s.name}: ${tip(v)}${est[i] ? ' (컨센서스 추정)' : ''}`)}"/>`;
       }
       const lp = pts[pts.length - 1];
@@ -1734,6 +1742,28 @@ function finCharts(f, sym) {
   return charts.length ? `<div class="vgrid">${charts.join('')}</div>` : '';
 }
 
+// 시장 온도 전체 보기 / 접기 (홈·시장 온도 화면 공통, 선택은 기억)
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-temp-more]');
+  if (!b) return;
+  const on = localStorage.getItem('mystock.temp.all') !== '1';
+  localStorage.setItem('mystock.temp.all', on ? '1' : '0');
+  $$('.temp-wrap').forEach((w) => w.classList.toggle('temp-all', on));
+});
+// 마우스가 없는 기기(폰): data-tip 이 있는 곳을 누르면 4초간 툴팁
+if (matchMedia('(hover: none)').matches) {
+  document.addEventListener('click', (e) => {
+    const tipEl = $('#viz-tip') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'viz-tip', className: 'viz-tip hidden' }));
+    const t = e.target.closest?.('[data-tip]');
+    if (!t || !t.dataset.tip || e.target.closest('a')) return tipEl.classList.add('hidden');
+    tipEl.textContent = t.dataset.tip;
+    tipEl.classList.remove('hidden');
+    tipEl.style.left = Math.max(8, Math.min(e.clientX - tipEl.offsetWidth / 2, innerWidth - tipEl.offsetWidth - 8)) + 'px';
+    tipEl.style.top = Math.min(e.clientY + 16, innerHeight - tipEl.offsetHeight - 8) + 'px';
+    clearTimeout(tipEl._t);
+    tipEl._t = setTimeout(() => tipEl.classList.add('hidden'), 4000);
+  }, true);
+}
 // 차트 툴팁 (data-tip 속성이 있는 도형 위에서 표시)
 document.addEventListener('mousemove', (e) => {
   const tipEl = $('#viz-tip') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'viz-tip', className: 'viz-tip hidden' }));

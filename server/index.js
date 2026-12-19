@@ -753,9 +753,9 @@ function authorized(req) {
   return !!m && sameText(Buffer.from(m[1], 'base64').toString('utf8').split(':').slice(1).join(':'), APP_PASSWORD);
 }
 const LOGIN_HTML = (err) => `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#141922"><title>JINstock 로그인</title><link rel="icon" href="/icon.svg">
+<meta name="theme-color" content="#0B0F17"><title>JINstock 로그인</title><link rel="icon" href="/icon.svg">
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1016;color:#e3e7ef;font:15px -apple-system,'Segoe UI','Malgun Gothic',sans-serif}
-form{width:min(320px,86vw);background:#141922;border:1px solid #252d3d;border-radius:14px;padding:28px 22px;text-align:center}
+form{width:min(320px,86vw);background:#131A26;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:28px 22px;text-align:center}
 h1{color:#f5b400;margin:0 0 6px;font-size:24px}p{color:#8a93a6;margin:0 0 18px;font-size:13px}
 input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:8px;border:1px solid #3a4356;background:#1a2030;color:#e3e7ef}
 button{width:100%;margin-top:12px;font-size:16px;font-weight:700;padding:12px;border:0;border-radius:8px;background:#f5b400;color:#000}

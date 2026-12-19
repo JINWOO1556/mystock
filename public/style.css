@@ -732,3 +732,100 @@ tr.itm td { background: rgba(255, 255, 255, .025); }
 .ph-tbl .mini-tbl th, .ph-tbl .mini-tbl td { padding: 5px 8px; text-align: right; }
 .ph-tbl .mini-tbl th:first-child, .ph-tbl .mini-tbl td:first-child { text-align: left; }
 @media (max-width: 760px) { .ph-sum { gap: 14px; } .ph-svg { height: 90px; } }
+
+/* =====================================================================
+   11차 (2026-12-20): 딥 다크 톤 + 컴팩트 시장 온도 + 배지 + 지수 바 그룹
+   ===================================================================== */
+:root {
+  --bg: #0B0F17;        /* 바탕: 딥 네이비 */
+  --panel: #131A26;     /* 카드: 슬레이트 */
+  --panel2: #1B2433;    /* 카드 안 칸·버튼 */
+  --panel3: #253047;    /* 눌린 버튼·호버 */
+  --line: rgba(255, 255, 255, .08);
+}
+body { background: var(--bg); }
+.card { border: 1px solid var(--line); }
+.topbar { background: rgba(11, 15, 23, .86); }
+input:focus, select:focus { background: #1f2a3c; }
+.dropdown { background: #182131; border: 1px solid var(--line); }
+.toast { background: #1f2a3c; }
+::-webkit-scrollbar-thumb { background: #2b3648; }
+.viz-tip { background: #1f2a3c; border: 1px solid var(--line); white-space: pre-line; max-width: min(360px, 86vw); line-height: 1.5; }
+
+/* 상단 지수 바: 슬림 + 그룹 구분선 */
+.ticker-strip { gap: 4px; padding: 0 20px 10px; align-items: stretch; }
+.tick { min-width: 0; padding: 6px 11px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); flex: none; }
+.tick .n { font-size: 11px; white-space: nowrap; }
+.tick .n .tr { display: none; }
+.tick .p { font-size: 13.5px; }
+.tick .c { font-size: 11px; }
+.tick-sep { flex: none; width: 1px; margin: 6px 8px; background: rgba(255, 255, 255, .16); }
+.tick-m { background: transparent; }
+@media (max-width: 760px) { .ticker-strip { padding: 0 12px 8px; } .tick { padding: 5px 9px; } .tick .p { font-size: 13px; } }
+
+/* 시장 온도: 컴팩트 */
+.temp-card { padding: 16px 18px 10px; }
+.temp-top { gap: 18px; }
+.temp-score { flex: 0 0 210px; padding-right: 18px; }
+.ts-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ts-row .ts-text { font-size: 12.5px; margin: 0; }
+.ts-val { font-size: 38px; line-height: 1.1; margin: 4px 0 2px; }
+.ts-comment { font-size: 12px; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 6px 0 4px; cursor: help; }
+.ts-count { font-size: 11.5px; }
+.temp-right { gap: 8px; }
+.sig-split2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; align-items: start; }
+.chip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.chip-grid.one { grid-template-columns: 1fr; }
+.sig-chip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--panel2); border-left: 3px solid transparent; font-size: 12.5px; cursor: help; white-space: nowrap; }
+.sig-chip:hover { background: var(--panel3); }
+.sig-chip.sig-green { border-left-color: #2fbf71; } .sig-chip.sig-yellow { border-left-color: #e0b341; } .sig-chip.sig-red { border-left-color: #ff5a5f; } .sig-chip.sig-none { border-left-color: #555d6e; }
+.sc-dot { font-size: 10px; flex: none; }
+.sc-nm { color: var(--muted); flex: none; }
+.sc-v { font-variant-numeric: tabular-nums; flex: none; }
+.sc-j { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 12px; }
+.sig-chip.sig-green .sc-j { color: #2fbf71; } .sig-chip.sig-yellow .sc-j { color: #e0b341; } .sig-chip.sig-red .sc-j { color: #ff6b70; } .sig-chip.sig-none .sc-j { color: var(--muted); }
+.sc-head { font-size: 12px; padding: 2px 8px; margin-bottom: 6px; display: inline-block; }
+.temp-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.temp-warn .tw-title { margin: 0; font-size: 12px; }
+.temp-warn .tw { font-size: 12.5px; padding: 0; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; cursor: help; }
+.tw-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.temp-wrap:not(.temp-all) .t-extra { display: none; }
+.temp-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.temp-foot .mc-src { margin: 0; font-size: 11.5px; }
+.temp-foot [data-tip] { cursor: help; text-decoration: underline dotted; }
+.temp-more { background: var(--panel2); color: var(--sub); border: 0; border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+.temp-more:hover { background: var(--panel3); color: var(--text); }
+.temp-wrap .m-close, .temp-wrap.temp-all .m-open { display: none; }
+.temp-wrap.temp-all .m-close { display: inline; }
+@media (max-width: 760px) {
+  .temp-top { flex-direction: column; gap: 10px; }
+  .temp-score { flex: none; padding: 0 0 10px; display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
+  .temp-score .ts-row { grid-column: 1 / -1; }
+  .temp-score .ts-val { font-size: 32px; grid-row: span 2; }
+  .temp-score .ts-comment, .temp-score .ts-count { grid-column: 2; margin: 0; }
+  .temp-score .ts-gauge { grid-column: 1 / -1; order: 9; margin-top: 6px; }
+  .sig-split2 { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .chip-grid { grid-template-columns: 1fr; gap: 5px; }
+  .sig-chip { padding: 5px 7px; font-size: 12px; gap: 4px; }
+  .sig-chip .sc-j { display: none; }
+}
+
+/* 옵션·공매도·다크풀: 둥근 배지 */
+.fl { display: flex; align-items: center; gap: 6px; line-height: 1; padding: 2px 0; }
+.fl-l { width: 38px; font-size: 11.5px; flex: none; }
+.bdg { display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.bdg.t-bull { background: rgba(240, 68, 82, .16); color: #ff6b75; }
+.bdg.t-bear { background: rgba(52, 133, 250, .16); color: #5c9dff; }
+.bdg.t-warn { background: rgba(224, 179, 65, .16); color: #f0c552; }
+.bdg.t-neutral { background: rgba(255, 255, 255, .07); color: var(--sub); }
+.bdg.t-none { background: rgba(255, 255, 255, .04); color: var(--muted); font-weight: 500; }
+.fl-n { font-size: 11px; font-variant-numeric: tabular-nums; }
+/* 대기 상태: 은은한 스켈레톤 */
+@keyframes sk-shine { 0% { background-position: -120px 0; } 100% { background-position: 120px 0; } }
+.sk-lines { display: flex; flex-direction: column; gap: 6px; }
+.sk-lines.r { align-items: flex-end; }
+.sk-lines i, .sk-block { display: block; height: 9px; width: 120px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,255,255,.04) 0, rgba(255,255,255,.09) 50%, rgba(255,255,255,.04) 100%); background-size: 240px 100%; animation: sk-shine 1.4s linear infinite; }
+.sk-lines i:nth-child(2) { width: 84px; } .sk-lines i:nth-child(3) { width: 100px; }
+.sk-lines.r i:first-child { width: 72px; } .sk-lines.r i:nth-child(2) { width: 50px; }
+.sk-block { width: 100%; height: 120px; border-radius: 12px; }
+.ts-row .ts-label, .ts-row .ts-text { white-space: nowrap; }
